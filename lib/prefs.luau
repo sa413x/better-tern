@@ -62,21 +62,14 @@ end
 
 local function model(): any
 	-- An agent chosen and since removed stays in its menu.
-	local function has(id: string, chosen: string): boolean
-		return agents.installed[id] or id == chosen
-	end
 	local openers: { Option } = {}
 	for _, a in agents.all do
-		if has(a.id, settings.get("agent")) then
+		if agents.installed[a.id] or a.id == settings.get("agent") then
 			table.insert(openers, { id = a.id, label = a.name })
 		end
 	end
-	local writers: { Option } = { { id = "tab", label = t("settings.writer_tab") } }
-	for _, w in writer.all do
-		if has(w.id, settings.get("writer")) then
-			table.insert(writers, { id = w.id, label = w.name })
-		end
-	end
+	local writers: { Option } = writer.options(settings.get("writer"))
+	table.insert(writers, 1, { id = "tab", label = t("settings.writer_tab") })
 
 	local opening: { Row } = {
 		{ id = "place", label = t("settings.place"), value = projects.native(projects.place()), icon = "folder" },
@@ -105,11 +98,13 @@ local function model(): any
 						id = "conventional", label = "Conventional Commits", hint = "feat: …, fix: …, docs: …",
 						on = settings.get("conventional"),
 					},
+					switch("details"),
 					switch("preview"),
 					switch("push"),
 				},
 			},
 			{ id = "files", title = t("settings.files"), rows = pane },
+			{ id = "news", title = t("settings.news"), rows = { switch("updates") } },
 		},
 	}
 end

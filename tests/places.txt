@@ -1,0 +1,45 @@
+# The button and the card go and come back with the repository, and each repository has its own card.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt new"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+click ".gd-dock [title='Branch trunk']"
+expect-node ".bt-commit"
+click ".bt-commit input"
+type "feat: first"
+run "cd ../..; cls"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+expect-node "html:not(:has(.gd-dock)):not(:has(.bt-commit))"
+run "git clone -q better-tern-test/remote.git better-tern-test/other; cd better-tern-test/other; put two.txt new; cls" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+click ".gd-dock [title='Branch trunk']"
+expect-node ".bt-commit"
+shot other
+run "cd ../work; cls"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+expect-node ".bt-commit"
+shot first

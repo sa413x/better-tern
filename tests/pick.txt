@@ -1,0 +1,35 @@
+# A file without a tick stays out of the commit, whatever the names hold.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt new; put debug.log x; md 'a b' | Out-Null; put 'a b/{c}.txt' y; rm two.txt"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+click ".gd-dock [title='Branch trunk']"
+expect-node ".bt-commit"
+click ".bt-commit .row[title='debug.log']"
+expect-node ".bt-commit .row[title='debug.log'][aria-checked='false']"
+shot card
+click ".bt-commit input"
+type "feat: all but the log"
+key Enter
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; git show --format=%s --name-status origin/trunk | oss"
+expect "feat: all but the log"
+expect "one.txt"
+expect "two.txt"
+expect "a b/{c}.txt"
+expect-gone "debug.log"
+run "cls; git status --porcelain | oss"
+expect "?? debug.log"
+expect-gone "one.txt"

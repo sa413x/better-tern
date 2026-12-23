@@ -1,0 +1,34 @@
+# A commit that a hook refuses leaves the index as it was, and the card with its text and ticks.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt staged; git mv two.txt moved.txt; git add one.txt; put one.txt later; put three.txt new"
+run "[IO.File]::WriteAllText((Join-Path $pwd '.git/hooks/pre-commit'), '#!/bin/sh' + [char]10 + 'exit 1' + [char]10); git ls-files -s > ../before; cls"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+click ".gd-dock [title='Branch trunk']"
+expect-node ".bt-commit"
+click ".bt-commit .row[title='moved.txt']"
+click ".bt-commit .row[title='three.txt']"
+click ".bt-commit input"
+type "feat: refused"
+key Enter
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+expect-node ".bt-commit .row[title='moved.txt'][aria-checked='false']"
+expect-node ".bt-commit .row[title='three.txt'][aria-checked='true']"
+shot card
+run "git ls-files -s > ../after; cls; if ((gc -raw ../before) -eq (gc -raw ../after)) { 'index kept' } else { 'index changed' }"
+expect "index kept"
+run "cls; git log --format=%s | oss"
+expect "feat: start"
+expect-gone "feat: refused"

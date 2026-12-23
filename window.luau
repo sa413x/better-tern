@@ -10,6 +10,7 @@ local projects = require("./lib/projects")
 local repo = require("./lib/repo")
 local settings = require("./lib/settings")
 local t = require("./lib/text")
+local update = require("./lib/update")
 
 -- How long a tab's directory has to settle before the tab moves by itself.
 local SETTLE_MS = 1000
@@ -79,6 +80,15 @@ local function draw()
 		run = commit.pull,
 	})
 	tern.command({
+		id = "undo",
+		title = t("dock.undo"),
+		icon = "git-commit",
+		available = function()
+			return repo.shown ~= nil and not repo.shown.operation and repo.has_own_commit(repo.shown)
+		end,
+		run = commit.undo,
+	})
+	tern.command({
 		id = "pull_request",
 		title = t("dock.pr") .. "…",
 		icon = "branch",
@@ -86,6 +96,15 @@ local function draw()
 			return repo.shown ~= nil and repo.base(repo.shown) ~= nil
 		end,
 		run = commit.pull_request,
+	})
+	tern.command({
+		id = "update",
+		title = t("update.command", { version = update.version() or "" }),
+		icon = "download",
+		available = function()
+			return update.version() ~= nil
+		end,
+		run = update.install,
 	})
 	tern.command({
 		id = "settings",
@@ -101,6 +120,7 @@ end
 add.settings = prefs.open
 prefs.choose_place = add.choose_place
 prefs.changed = draw
+update.changed = draw
 dock.settings = prefs.open
 commit.changed = dock.draw
 repo.changed = dock.draw
@@ -109,6 +129,9 @@ draw()
 tern.on("locale", draw)
 agents.find(prefs.draw)
 tern.timer(0, files.draw)
+tern.timer(0, update.report)
+-- Off the start's way.
+tern.timer(20000, update.watch)
 
 tern.on("window_start", repo.refresh)
 -- A reload runs no `window_start` in a window that had one.

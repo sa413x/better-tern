@@ -1,0 +1,35 @@
+# With something staged only that has a tick, and a file staged in part goes in with that part.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt staged; git add one.txt; put one.txt later; put two.txt new; put three.txt new"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+click ".gd-dock [title='Branch trunk']"
+expect-node ".bt-commit"
+expect-node ".bt-commit .row[title='one.txt'][aria-checked='true']"
+expect-node ".bt-commit .row[title='two.txt'][aria-checked='false']"
+click ".bt-commit .row[title='two.txt']"
+expect-node ".bt-commit .row[title='two.txt'][aria-checked='true']"
+click ".bt-commit input"
+type "feat: a part"
+key Enter
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; git show --format=%s --unified=0 origin/trunk | oss"
+expect "+staged"
+expect "+new"
+expect-gone "later"
+expect-gone "three.txt"
+run "cls; git status --porcelain | oss"
+expect " M one.txt"
+expect " M three.txt"

@@ -22,9 +22,9 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/commit.webp" alt="The commit button, a message written by the agent and the push notification">
+<img src="docs/commit.webp" alt="The commit button, a message written by the agent, the files to tick and the push notification">
 <h3>Commits</h3>
-<p>See how many lines changed, then commit and push from the toolbar. Leave the message empty and the agent in that tab writes one for you to check.</p>
+<p>Tick the files, then commit and push from the toolbar. Leave the message empty and the agent in that tab writes one. Don’t like it? Have it rewritten, by another agent if you want.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/projects.webp" alt="The dialog for adding a project">
@@ -52,11 +52,14 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 tern plugin install github.com/sa413x/better-tern
 ```
 
-You need `git`, and `gh` signed in with `gh auth login` for GitHub repositories. To update, run the same
-command with `--force`; your settings stay.
+You need `git`, and `gh` signed in with `gh auth login` for GitHub repositories.
 
 `Ctrl+Shift+U` adds a project, the other commands are in the palette. The arrow beside the commit button
-has the rest: commit without a push, pull, a pull request when you’re on a branch, and the settings.
+has the rest: commit without a push, pull, undo the last commit while it isn’t pushed, a pull request when
+you’re on a branch, and the settings.
+
+Once a day the plugin looks on GitHub for a new version and tells you about it. Update from the same menu,
+or run the install command with `--force`. Your settings stay either way.
 
 > [!WARNING]
 > agy runs without permission prompts by default: it edits files and runs commands on its own.
@@ -74,13 +77,15 @@ has the rest: commit without a push, pull, a pull request when you’re on a bra
 | Who writes a message left empty | the tab’s agent, or omp without one |
 | Commit message language | as in recent commits |
 | Conventional Commits | off |
+| Add details below the subject | on |
 | Show the message before committing | on |
 | Push right after a commit | on |
 | Files pane on the right | off |
+| Look for new versions | on |
 
 omp writes with the model of its `commit` role, or `smol` when there’s none.
 
-If something is already staged, only that is committed, otherwise all changes are. New commits on the
+If something is already staged, only that starts out with a tick, otherwise every file does. New commits on the
 server show up as often as Tern’s own `git.auto_fetch_minutes` says, and your commits go on top of them. Locked sessions keep
 their tabs.
 
@@ -94,6 +99,13 @@ Link the repository instead of installing a copy, and Tern reloads the plugin on
 ```sh
 tern plugin remove better-tern
 tern plugin link .
+```
+
+The scenarios in `tests/` make real commits in a throwaway repository and check them with git. They need
+Windows, as they talk to PowerShell. Run them from the repository’s folder:
+
+```sh
+tern plugin test .
 ```
 
 The texts are in `locales/<language>.toml`, with `en.toml` as the source. Anything missing from a

@@ -7,9 +7,11 @@ local DEFAULTS: { [string]: any } = {
 	writer = "tab", -- of a message left empty: the tab's agent, or always the one named
 	language = "log", -- of a written message: that of the recent commits, or a language tag
 	conventional = false, -- written messages follow Conventional Commits, whatever the recent ones do
+	details = true, -- a written message may say more below its subject
 	preview = true, -- a written message waits for a look before it is committed
 	push = true, -- after each commit
 	files_right = false, -- the Files pane's side
+	updates = true, -- asks GitHub for a newer version once a day
 }
 
 local settings = {}

@@ -6,8 +6,11 @@ local projects = require("./projects")
 local repo = require("./repo")
 local settings = require("./settings")
 local t = require("./text")
+local update = require("./update")
+local writer = require("./writer")
 
 local DOCK = "dock"
+local MOST_FILES = 100 -- in the card's list; the rest is only counted
 
 local dock = {
 	settings = (nil :: any) :: (cx: any) -> (), -- opens the settings; the window's part
@@ -48,12 +51,19 @@ local function menu(r: repo.Repo): { any }
 	if r.upstream and not r.operation then
 		table.insert(rows, { id = "pull", label = pull_label(r) })
 	end
+	if repo.has_own_commit(r) and not r.operation then
+		table.insert(rows, { id = "undo", label = t("dock.undo") })
+	end
 	if repo.base(r) then
 		table.insert(rows, "-")
 		table.insert(rows, { id = "pr", label = t("dock.pr") .. "…" })
 	end
 	table.insert(rows, "-")
 	table.insert(rows, { id = "settings", label = t("settings.title") .. "…" })
+	local version = update.version()
+	if version then
+		table.insert(rows, { id = "update", label = t("update.command", { version = version }) })
+	end
 	return rows
 end
 
@@ -79,10 +89,14 @@ local function choose(id: string, cx: any)
 		commit.push(cx)
 	elseif id == "pull" then
 		commit.pull(cx)
+	elseif id == "undo" then
+		commit.undo(cx)
 	elseif id == "pr" then
 		commit.pull_request(cx)
 	elseif id == "settings" then
 		dock.settings(cx)
+	elseif id == "update" then
+		update.install(cx)
 	end
 end
 
@@ -138,18 +152,55 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 	})
 end
 
+-- The files to choose from, and how many of how many are in.
+local function file_list(d: commit.Draft): (any, string)
+	local r = d.repo
+	if not commit.can_pick(d) then
+		return nil, if d.kind == "pr" then "" else t("dock.files", { count = r.files })
+	end
+	local rows: { any } = {}
+	local all, picked = 0, 0
+	for _, change in repo.changes(r) do
+		local on = commit.picked(d, change)
+		all += 1
+		picked += if on then 1 else 0
+		if all <= MOST_FILES then
+			local folder, name = string.match(change.path, "^(.*/)([^/]+/?)$")
+			table.insert(rows, {
+				path = change.path,
+				folder = folder or "",
+				name = name or change.path,
+				on = on,
+				added = if change.added > 0 then "+" .. tern.i18n.number(change.added) else "",
+				removed = if change.removed > 0 then "−" .. tern.i18n.number(change.removed) else "",
+			})
+		end
+	end
+	local count = tern.i18n.number(all)
+	return {
+		rows = rows,
+		title = t("dock.all_files"),
+		all = if picked == all then "true" elseif picked == 0 then "false" else "mixed",
+		more = if all > MOST_FILES then `… +{tern.i18n.number(all - MOST_FILES)}` else nil,
+	}, t("dock.files", { count = if picked == all then count else `{tern.i18n.number(picked)}/{count}` })
+end
+
 local function card_model(d: commit.Draft): any
 	local r, name = d.repo, d.by.name
 	local request = d.kind == "pr"
+	local list, files = file_list(d)
 	local go = t(if request then "dock.pr" elseif d.push then "dock.commit_push" else "dock.commit")
 	return {
 		project = projects.base(r.root),
-		branch = r.branch .. (if d.base then ` → {d.base}` else ""),
+		branch = r.branch :: string .. (if d.base then ` → {d.base}` else ""),
 		request = request,
-		files = if request
-			then ""
-			elseif r.staged > 0 then t("dock.staged", { count = r.staged })
-			else t("dock.files", { count = r.files }),
+		files = files,
+		list = list,
+		empty = not commit.has_files(d),
+		by = d.by.id,
+		writers = writer.options(d.by.id),
+		ask = t("dock.write", { name = name }),
+		again = t("dock.again"),
 		subject = d.subject,
 		body = d.body,
 		filled = d.filled,
@@ -185,6 +236,10 @@ local function draw_card(draft: commit.Draft?)
 				draft.subject = ev.value
 			elseif ev.ev == "body" then
 				draft.body = ev.value
+			elseif ev.ev == "tick" or ev.ev == "untick" then
+				commit.tick(draft.repo.root, if ev.value ~= "" then ev.value else nil, ev.ev == "tick")
+			elseif ev.ev == "rewrite" then
+				commit.rewrite(draft.repo.root, writer.named(ev.value))
 			elseif ev.ev == "submit" then
 				commit.submit(draft.repo.root, cx)
 			elseif ev.ev == "close" then
@@ -199,6 +254,9 @@ end
 function dock.draw()
 	local r = repo.shown
 	local draft = r and not commit.busy[r.root] and commit.drafts[r.root] or nil
+	if r and r.branch and draft and draft.kind == "commit" then
+		draft.repo = r -- its files as git last told them
+	end
 	draw_dock(r, draft)
 	draw_card(draft)
 end

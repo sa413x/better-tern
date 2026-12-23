@@ -1,5 +1,6 @@
 --!strict
 -- Commits, pushes, pulls and pull requests, and the drafts of their messages.
+local index = require("./index")
 local process = require("./run")
 local repo = require("./repo")
 local settings = require("./settings")
@@ -17,10 +18,12 @@ export type Draft = {
 	subject: string,
 	body: string,
 	writing: boolean,
-	filled: number, -- grows when an agent puts text in
+	filled: number, -- grows when a text is put in that the user didn't type
 	fresh: boolean, -- just asked for, so its field takes the keys
 	push: boolean, -- after the commit
 	base: string?, -- the branch a pull request goes to; on a commit's draft, one follows the push
+	ticks: { [string]: boolean }, -- by path: whether the user wants the file in the commit
+	rest: boolean?, -- the same for all other files, once the user said so
 }
 
 local commit = {
@@ -31,6 +34,50 @@ local commit = {
 
 local function trim(text: string): string
 	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
+end
+
+local function draft(kind: string, r: Repo, by: writer.Writer, base: string?): Draft
+	return {
+		kind = kind, repo = r, by = by, subject = "", body = "", writing = false, filled = 0, fresh = false,
+		push = false, base = base, ticks = {}, rest = nil,
+	}
+end
+
+-- In the middle of a merge the files left out would be lost from it, so there is no choice.
+function commit.can_pick(d: Draft): boolean
+	return d.kind == "commit" and not d.repo.operation
+end
+
+-- Whether a file goes into the commit. Once something is staged, only that does unless the user says more.
+function commit.picked(d: Draft, change: index.Change): boolean
+	local chosen = d.ticks[change.path]
+	if chosen == nil then
+		chosen = d.rest
+	end
+	return if chosen == nil then change.staged or d.repo.staged == 0 else chosen
+end
+
+local function shown_plan(d: Draft): index.Plan
+	if d.repo.operation then
+		return { all = d.repo.staged == 0, add = {}, drop = {} }
+	end
+	return index.plan(repo.changes(d.repo), function(change)
+		return commit.picked(d, change)
+	end)
+end
+
+-- The same for what git says now: a file the card has not shown stays out, unless the user staged it.
+local function plan_now(d: Draft, status: any): index.Plan
+	if d.repo.operation then
+		return { all = #status.staged == 0, add = {}, drop = {} }
+	end
+	local shown: { [string]: boolean } = {}
+	for _, change in repo.changes(d.repo) do
+		shown[change.path] = true
+	end
+	return index.plan(index.changes(status), function(change)
+		return if shown[change.path] then commit.picked(d, change) else change.staged
+	end)
 end
 
 -- `key` names the message for what starts in `root`; nil when it is over.
@@ -94,46 +141,61 @@ local function land(d: Draft, cx: any)
 	local message = d.subject .. (if d.body ~= "" then "\n\n" .. d.body else "")
 	commit.drafts[r.root] = nil
 	settle(r.root, "dock.committing", cx)
-	run(r.root, { "git", "diff", "--cached", "--quiet" }, 60000, function(index)
-		local nothing_staged = index.status == 0
-		local function committed(result: process.Result, cx: any)
-			if result.status == 0 then
-				if not d.push then
-					done(r, "dock.committed")
-				elseif d.base then
-					push(r, true, cx, function(cx)
-						open_request(r, d.base :: string, d.by, cx)
-					end)
-				else
-					push(r, true, cx)
-				end
-				return
-			end
-			cx:toast("error", t("dock.commit_failed"), reason(result))
-			d.fresh = false
-			commit.drafts[r.root] = d
-			-- Leave the index as it was. Mid-merge a reset would drop the merge itself.
-			if nothing_staged and not r.operation then
-				run(r.root, { "git", "reset", "-q" }, 60000, function(_, cx)
-					settle(r.root, nil, cx)
+	local before: string? = nil -- the index as a tree, once it is about to change
+	local function fail(why: string, cx: any)
+		cx:toast("error", t("dock.commit_failed"), why)
+		d.fresh = false
+		commit.drafts[r.root] = d
+		if before then
+			-- Unlike a reset, this keeps a merge under way.
+			run(r.root, { "git", "read-tree", "-m", before }, 60000, function(_, cx)
+				settle(r.root, nil, cx)
+			end)
+		else
+			settle(r.root, nil, cx)
+		end
+	end
+	local function write()
+		run(r.root, { "git", "commit", "-F", "-" }, 600000, function(result, cx)
+			if result.status ~= 0 then
+				fail(reason(result), cx)
+			elseif not d.push then
+				done(r, "dock.committed")
+			elseif d.base then
+				push(r, true, cx, function(cx)
+					open_request(r, d.base :: string, d.by, cx)
 				end)
 			else
-				settle(r.root, nil, cx)
+				push(r, true, cx)
 			end
+		end, { stdin = message })
+	end
+	cx.git:status(r.root):next(function(status: any, err, cx)
+		if err then
+			fail(tostring(err), cx)
+			return
+		elseif #status.conflicts > 0 then
+			fail(t("dock.conflict_files", { count = #status.conflicts }), cx)
+			return
 		end
-		local function write()
-			run(r.root, { "git", "commit", "-F", "-" }, 600000, committed, { stdin = message })
-		end
-		if not nothing_staged then
+		local plan = plan_now(d, status)
+		if index.is_ready(plan) then
 			write()
 			return
 		end
-		run(r.root, { "git", "add", "-A" }, 300000, function(added, cx)
-			if added.status == 0 then
-				write()
-			else
-				committed(added, cx)
+		run(r.root, { "git", "write-tree" }, 60000, function(tree, cx)
+			if tree.status ~= 0 then
+				fail(reason(tree), cx)
+				return
 			end
+			before = trim(tree.stdout)
+			index.apply(r.root, plan, nil, function(applied, cx)
+				if applied.status == 0 then
+					write()
+				else
+					fail(reason(applied), cx)
+				end
+			end)
 		end)
 	end)
 end
@@ -162,9 +224,11 @@ local function create_request(d: Draft, cx: any)
 	end, { stdin = d.body })
 end
 
--- An agent fills the draft, unless the user wrote something meanwhile or closed it.
+-- An agent fills the draft or writes its text anew, unless the user changed that meanwhile or closed it.
 local function fill(d: Draft)
 	local root = d.repo.root
+	local subject, body = trim(d.subject), trim(d.body)
+	local refused = if subject .. body ~= "" then trim(subject .. "\n\n" .. body) else nil
 	d.writing = true
 	commit.changed()
 	local function written(text: string?, why: string?, cx: any)
@@ -173,11 +237,11 @@ local function fill(d: Draft)
 			return
 		elseif not text then
 			cx:toast("error", t("dock.no_message", { name = d.by.name }), why)
-		elseif trim(d.subject) == "" and trim(d.body) == "" then
+		elseif trim(d.subject) == subject and trim(d.body) == body then
 			local first, rest = string.match(text, "^([^\r\n]*)[\r\n]*(.*)$")
 			d.subject, d.body = first :: string, rest :: string
 			d.filled += 1
-			if d.kind == "commit" and not settings.get("preview") then
+			if d.kind == "commit" and not refused and not settings.get("preview") then
 				land(d, cx)
 				return
 			end
@@ -185,9 +249,9 @@ local function fill(d: Draft)
 		commit.changed()
 	end
 	if d.kind == "pr" then
-		writer.pull_request(d.by, root, d.base :: string, written)
+		writer.pull_request(d.by, root, d.base :: string, refused, written)
 	else
-		writer.message(d.by, root, d.repo.staged > 0, written)
+		writer.message(d.by, root, shown_plan(d), refused, written)
 	end
 end
 
@@ -201,10 +265,7 @@ function open_request(r: Repo, base: string, by: writer.Writer, cx: any)
 			cx:open(there.url)
 			return
 		end
-		local d: Draft = {
-			kind = "pr", repo = r, by = by, subject = "", body = "", writing = false,
-			filled = 0, fresh = false, push = false, base = base,
-		}
+		local d = draft("pr", r, by, base)
 		commit.drafts[r.root] = d
 		fill(d)
 	end)
@@ -234,11 +295,58 @@ function commit.start(cx: any, with_push: boolean, base: string?)
 		commit.close(r.root)
 		return
 	end
-	commit.drafts[r.root] = {
-		kind = "commit", repo = r, by = writer.of(cx), subject = "", body = "", writing = false,
-		filled = 0, fresh = true, push = with_push, base = base,
-	}
+	local d = draft("commit", r, writer.of(cx), base)
+	d.fresh, d.push = true, with_push
+	commit.drafts[r.root] = d
 	commit.changed()
+end
+
+-- Takes the last commit back while no remote has it: its changes stay staged, its message is in the card.
+function commit.undo(cx: any)
+	local r = ready(cx)
+	if not r or r.operation or not repo.has_own_commit(r) then
+		return
+	end
+	local root = r.root
+	settle(root, "dock.undo", cx)
+	local function fail(why: string, cx: any)
+		cx:toast("error", t("dock.undo_failed"), why)
+		settle(root, nil, cx)
+	end
+	run(root, { "git", "log", "-1", "--format=%P%n%B" }, 10000, function(last, cx)
+		local parents, message = string.match(last.stdout, "^([^\n]*)\n(.*)$")
+		if last.status ~= 0 or not parents then
+			fail(reason(last), cx)
+			return
+		elseif string.find(parents, " ", 1, true) then
+			fail(t("dock.undo_merge"), cx)
+			return
+		end
+		run(root, { "git", "for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes" }, 30000, function(there, cx)
+			if there.status ~= 0 or there.stdout ~= "" then
+				fail(if there.status ~= 0 then reason(there) else t("dock.undo_pushed"), cx)
+				return
+			end
+			local argv = if parents == ""
+				then { "git", "update-ref", "-d", "HEAD" }
+				else { "git", "reset", "-q", "--soft", "HEAD~1" }
+			run(root, argv, 60000, function(undone, cx)
+				if undone.status ~= 0 then
+					fail(reason(undone), cx)
+					return
+				end
+				local subject, body = string.match(trim(message :: string), "^([^\r\n]*)[\r\n]*(.*)$")
+				cx:toast("success", t("dock.undone"), subject)
+				if not commit.drafts[root] then
+					local d = draft("commit", r, writer.of(cx), nil)
+					d.subject, d.body, d.filled = subject :: string, body :: string, 1
+					d.fresh, d.push = true, settings.get("push")
+					commit.drafts[root] = d
+				end
+				settle(root, nil, cx)
+			end)
+		end)
+	end)
 end
 
 function commit.push(cx: any)
@@ -277,10 +385,51 @@ function commit.close(root: string)
 	commit.changed()
 end
 
+-- Whether at least one file is in the commit.
+function commit.has_files(d: Draft): boolean
+	if not commit.can_pick(d) then
+		return true
+	end
+	for _, change in repo.changes(d.repo) do
+		if commit.picked(d, change) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Takes a file into the commit or leaves it out; without a path, all of them.
+function commit.tick(root: string, path: string?, on: boolean)
+	local d = commit.drafts[root]
+	if not d or d.writing then
+		return
+	elseif path then
+		d.ticks[path] = on
+	else
+		d.ticks, d.rest = {}, on
+	end
+	commit.changed()
+end
+
+-- Has the text written anew, by another agent if one is given. Before there is any that an agent wrote,
+-- this only says who will be asked.
+function commit.rewrite(root: string, by: writer.Writer?)
+	local d = commit.drafts[root]
+	if not d or d.writing then
+		return
+	end
+	d.by = by or d.by
+	if d.filled > 0 and trim(d.subject .. d.body) ~= "" and commit.has_files(d) then
+		fill(d)
+	else
+		commit.changed()
+	end
+end
+
 -- Goes on with the draft: an agent writes an empty one, a written one lands.
 function commit.submit(root: string, cx: any)
 	local d = commit.drafts[root]
-	if not d or d.writing then
+	if not d or d.writing or not commit.has_files(d) then
 		return
 	end
 	d.subject, d.body = trim(d.subject), trim(d.body)

@@ -1,0 +1,41 @@
+# The last commit can be taken back until it is pushed.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt new; git commit -qam 'fix: too early'; put two.txt later"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+plugins run plugin.better-tern.undo
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+expect-node ".bt-commit .row[title='one.txt'][aria-checked='true']"
+expect-node ".bt-commit .row[title='two.txt'][aria-checked='false']"
+run "cls; git log --format=%s | oss; git status --porcelain | oss"
+expect "feat: start"
+expect "M  one.txt"
+expect-gone "fix: too early"
+click ".bt-commit .go"
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; git log --format=%s origin/trunk | oss"
+expect "fix: too early"
+plugins run plugin.better-tern.undo
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; git log --format=%s | oss"
+expect "fix: too early"

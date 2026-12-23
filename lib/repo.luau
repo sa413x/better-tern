@@ -1,10 +1,14 @@
 --!strict
 -- What git says about the repository of the focused pane.
+local index = require("./index")
 local run = require("./run").run
 
 export type Repo = {
 	root: string, branch: string?, upstream: string?, operation: string?, ahead: number, behind: number,
 	added: number, removed: number, files: number, staged: number, conflicts: number,
+	born: boolean, -- has a commit
+	status: any, -- git's lists of files, as Tern gives them
+	changes: { index.Change }?, -- made of them once a card shows them
 }
 
 -- Git is reread at least this often, and rests twenty times as long as a read took.
@@ -19,10 +23,17 @@ local repo = {
 
 local read_id = 0
 local reading: string? = nil
+local missed = false -- something happened during the read under way
 local rest: any = nil
 local fetched: { [string]: number } = {} -- by root: when its remote was last asked
 type Remote = { exists: boolean, github: boolean, default: string? }
 local remotes: { [string]: Remote } = {} -- by root and upstream
+
+function repo.changes(r: Repo): { index.Change }
+	local changes = r.changes or index.changes(r.status)
+	r.changes = changes
+	return changes
+end
 
 local function sum(files: { any }, side: string): (number, number)
 	local added, removed = 0, 0
@@ -73,6 +84,11 @@ local function remote_of(root: string, upstream: string?): Remote
 	return known
 end
 
+-- Whether the last commit is only here, as far as is known: `commit.undo` asks git again.
+function repo.has_own_commit(r: Repo): boolean
+	return r.ahead > 0 or (r.born and not r.upstream and not remote_of(r.root, nil).exists)
+end
+
 -- The branch a pull request from `r` would go to; nil on that branch itself and away from GitHub.
 function repo.base(r: Repo): string?
 	local remote = remote_of(r.root, r.upstream)
@@ -91,6 +107,10 @@ local function finish(id: number, started: number, found: Repo?, cx: any)
 	reading = nil
 	repo.shown = found
 	repo.changed()
+	if missed and cx then
+		repo.refresh(cx)
+		return
+	end
 	rest = tern.timer(math.max(REST_MS, (tern.now() - started) * 20), repo.refresh)
 	if found and found.upstream and cx then
 		fetch(found.root, cx)
@@ -102,9 +122,13 @@ function repo.refresh(cx: any)
 	local info = pane and cx.session:pane(pane)
 	-- A page or a note beside the project has no directory: stay with the repository shown.
 	local at = if info and info.cwd ~= "" then info.cwd else repo.shown and repo.shown.root
-	if not at or reading == at then
+	if not at then
+		return
+	elseif reading == at then
+		missed = true
 		return
 	end
+	missed = false
 	if rest then
 		rest:cancel()
 	end
@@ -123,6 +147,10 @@ function repo.refresh(cx: any)
 			end
 			local a1, r1 = sum(status.staged, "staged_stat")
 			local a2, r2 = sum(status.unstaged, "unstaged_stat")
+			local both = 0
+			for _, file in status.staged do
+				both += if file.unstaged then 1 else 0
+			end
 			local read: Repo = {
 				root = found.root,
 				branch = found.branch,
@@ -132,9 +160,12 @@ function repo.refresh(cx: any)
 				behind = found.behind,
 				added = a1 + a2,
 				removed = r1 + r2,
-				files = #status.staged + #status.unstaged + #status.conflicts,
+				files = #status.staged + #status.unstaged + #status.conflicts - both,
 				staged = #status.staged,
 				conflicts = #status.conflicts,
+				born = found.head ~= nil,
+				status = status,
+				changes = nil,
 			}
 			if read.upstream or not read.branch or not remote_of(read.root, nil).exists then
 				finish(id, started, read, cx)
