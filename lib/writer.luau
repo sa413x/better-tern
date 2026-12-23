@@ -1,6 +1,7 @@
 --!strict
 -- Who writes a commit message left empty: the coding agent of the tab, or the one chosen in the
 -- settings, asked once without a chat.
+local acp = require("./acp")
 local languages = require("./languages")
 local process = require("./run")
 local settings = require("./settings")
@@ -14,6 +15,7 @@ export type Writer = {
 	id: string, -- the agent's command
 	name: string,
 	argv: { string },
+	acp: boolean?, -- spoken to over the Agent Client Protocol instead of through its input and output
 	input: ((prompt: string) -> string)?, -- what the program reads; the prompt itself when absent
 	answer: ((stdout: string) -> string?)?, -- the reply in what it printed; all of it when absent
 }
@@ -35,7 +37,7 @@ local function omp(): string
 end
 
 -- None of them may touch anything: agy turns down every tool that asks, omp and Claude get no tools,
--- and Codex runs in its read-only sandbox.
+-- Codex runs in its read-only sandbox, and Kimi is ended when it reaches for a tool (`acp.luau`).
 local OMP: Writer = {
 	id = "omp",
 	name = "omp",
@@ -68,6 +70,12 @@ local WRITERS: { Writer } = {
 		name = "Codex",
 		argv = { "codex", "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "--color", "never", "-" },
 	},
+	{
+		id = "kimi",
+		name = "Kimi",
+		argv = { "kimi", "acp" },
+		acp = true,
+	},
 }
 if WINDOWS then
 	-- npm installs Codex as a script, which only a shell starts.
@@ -80,10 +88,12 @@ end
 local writer = { all = WRITERS }
 
 local function agent_of(info: any): Writer?
-	if info.kind ~= "agent" then
-		return nil
+	-- An agent with an interface of its own is a command running in a shell.
+	local lines = { info.running and info.running.line or "" }
+	if info.kind == "agent" then
+		table.insert(lines, info.program or "")
 	end
-	for _, line in { info.running and info.running.line or "", info.program or "" } do
+	for _, line in lines do
 		local word = string.match(line, '^%s*"([^"]+)"') or string.match(line, "^%s*(%S+)") or ""
 		local name = string.lower((string.gsub(string.match(word, "([^/\\]+)$") or "", "%.%a+$", "")))
 		for _, w in WRITERS do
@@ -184,21 +194,32 @@ type Done = (text: string?, why: string?, cx: any) -> ()
 
 local function ask(w: Writer, prompt: string, done: Done)
 	-- In the plugin's own folder: nothing of the project loads and the run is in no project's chats.
-	tern.fs.mkdir(tern.plugin.data)
-	run(tern.plugin.data, w.argv, 180000, function(result, cx)
-		local reply = if w.answer then w.answer(result.stdout) else result.stdout
+	local cwd = tern.plugin.data
+	tern.fs.mkdir(cwd)
+	local function answered(reply: string?, why: string?, cx: any)
 		local text = tidy(reply or "")
+		if text ~= "" then
+			done(text, nil, cx)
+		else
+			done(nil, why or t("run.empty"), cx)
+		end
+	end
+	if w.acp then
+		acp(w.argv, cwd, prompt, answered)
+		return
+	end
+	run(cwd, w.argv, 180000, function(result, cx)
 		if w.id == "agy" then
 			-- agy keeps such runs among its conversations.
 			local kept = agy_result(result.stdout)
 			if kept and kept.conversation_id and kept.conversation_id ~= "" then
-				run(tern.plugin.data, { "agy", "conversations", "clean", "-y", kept.conversation_id }, 30000, function() end)
+				run(cwd, { "agy", "conversations", "clean", "-y", kept.conversation_id }, 30000, function() end)
 			end
 		end
-		if result.status == 0 and text ~= "" then
-			done(text, nil, cx)
+		if result.status == 0 then
+			answered(if w.answer then w.answer(result.stdout) else result.stdout, nil, cx)
 		else
-			done(nil, if result.status == 0 then t("run.empty") else reason(result), cx)
+			answered(nil, reason(result), cx)
 		end
 	end, { stdin = if w.input then w.input(prompt) else prompt })
 end

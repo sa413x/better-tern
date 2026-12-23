@@ -8,7 +8,7 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 
 ![Tern plugin](https://img.shields.io/badge/Tern-plugin-6d4aff?style=flat-square)
 ![43 languages](https://img.shields.io/badge/languages-43-4f5bd5?style=flat-square)
-![Agents: omp, agy, Claude, Codex](https://img.shields.io/badge/agents-omp%20%C2%B7%20agy%20%C2%B7%20Claude%20%C2%B7%20Codex-1f7a99?style=flat-square)
+![Agents: omp, agy, Claude, Codex, Kimi](https://img.shields.io/badge/agents-omp%20%C2%B7%20agy%20%C2%B7%20Claude%20%C2%B7%20Codex%20%C2%B7%20Kimi-1f7a99?style=flat-square)
 ![Luau](https://img.shields.io/badge/Luau-00A2FF?style=flat-square&logo=luau&logoColor=white)
 ![Tested on Windows](https://img.shields.io/badge/tested%20on-Windows-1e9980?style=flat-square)
 [![MIT license](https://img.shields.io/badge/license-MIT-6b7280?style=flat-square)](LICENSE)
