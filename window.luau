@@ -1,11 +1,13 @@
 --!strict
 local add = require("./lib/add")
 local agents = require("./lib/agents")
+local commit = require("./lib/commit")
 local dock = require("./lib/dock")
 local files = require("./lib/files")
 local group = require("./lib/group")
 local prefs = require("./lib/prefs")
 local projects = require("./lib/projects")
+local repo = require("./lib/repo")
 local settings = require("./lib/settings")
 local t = require("./lib/text")
 
@@ -65,7 +67,25 @@ local function draw()
 		title = dock.action(),
 		icon = "git-commit",
 		available = dock.is_shown,
-		run = dock.commit,
+		run = dock.press,
+	})
+	tern.command({
+		id = "pull",
+		title = t("dock.pull"),
+		icon = "download",
+		available = function()
+			return repo.shown ~= nil and repo.shown.upstream ~= nil
+		end,
+		run = commit.pull,
+	})
+	tern.command({
+		id = "pull_request",
+		title = t("dock.pr") .. "…",
+		icon = "branch",
+		available = function()
+			return repo.shown ~= nil and repo.base(repo.shown) ~= nil
+		end,
+		run = commit.pull_request,
 	})
 	tern.command({
 		id = "settings",
@@ -81,21 +101,22 @@ end
 add.settings = prefs.open
 prefs.choose_place = add.choose_place
 prefs.changed = draw
+dock.settings = prefs.open
+commit.changed = dock.draw
+repo.changed = dock.draw
 add.show_plus()
 draw()
 tern.on("locale", draw)
 agents.find(prefs.draw)
 tern.timer(0, files.draw)
 
-tern.on("window_start", function(cx)
-	dock.refresh(cx)
-end)
+tern.on("window_start", repo.refresh)
 -- A reload runs no `window_start` in a window that had one.
-tern.timer(0, dock.refresh)
+tern.timer(0, repo.refresh)
 for _, event in { "focus", "cwd", "command_finished", "agent_finished" } do
 	tern.on(event :: any, function(_ev, cx)
 		files.draw(cx)
-		dock.refresh(cx)
+		repo.refresh(cx)
 	end)
 end
 

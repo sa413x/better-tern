@@ -116,7 +116,7 @@ local function model(): any
 			{
 				id = "commits",
 				title = t("settings.commits"),
-				rows = { choice("writer", writers), language_row(), switch("push") },
+				rows = { choice("writer", writers), language_row(), switch("preview"), switch("push") },
 			},
 			{ id = "files", title = t("settings.files"), rows = pane },
 		},

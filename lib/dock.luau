@@ -1,271 +1,217 @@
 --!strict
--- The changed lines and the commit button at the window's top right.
-local process = require("./run")
+-- The changed lines and the commit button at the window's top right, the button's menu, and the card
+-- below it where a message is written.
+local commit = require("./commit")
+local projects = require("./projects")
+local repo = require("./repo")
 local settings = require("./settings")
-local writer = require("./writer")
-local run, reason = process.run, process.reason
 local t = require("./text")
 
-local MOUNT = "dock"
--- The dock rereads git at least this often, and rests twenty times as long as a read took.
-local REST_MS = 10000
+local DOCK, CARD = "dock", "commit"
 
-type Dock = {
-	root: string, branch: string?, upstream: string?, operation: string?, ahead: number,
-	added: number, removed: number, files: number, staged: number, conflicts: number,
+local dock = {
+	settings = (nil :: any) :: (cx: any) -> (), -- opens the settings; the window's part
 }
 
-local shown: Dock? = nil
-local mounted = false
-local busy: { [string]: { key: string, args: any } } = {} -- by repository root: the message saying what runs there
-local read_id = 0
-local reading: string? = nil
-local rest: any = nil
-
-local dock = {}
+local dock_on = false
+local card_on: commit.Draft? = nil
 
 -- What the button does with changes.
 function dock.action(): string
 	return t(if settings.get("push") then "dock.commit_push" else "dock.commit")
 end
 
-function dock.draw()
-	local d = shown
-	local dirty = d ~= nil and d.files > 0
-	local running = d and busy[d.root]
-	if not d or not (dirty or d.ahead > 0 or running) then
-		if mounted then
-			tern.ui.unmount(MOUNT)
-			mounted = false
+-- What the button does now. A pull request is never it.
+local function leading(r: repo.Repo): string
+	return if r.files > 0 then "commit" elseif r.behind > 0 then "pull" elseif r.ahead > 0 then "push" else ""
+end
+
+local function pull_label(r: repo.Repo): string
+	return t("dock.pull") .. (if r.behind > 0 then ` ↓{tern.i18n.number(r.behind)}` else "")
+end
+
+local function push_label(r: repo.Repo): string
+	return `{t("dock.push")} ↑{tern.i18n.number(r.ahead)}`
+end
+
+local function menu(r: repo.Repo): { any }
+	local rows: { any } = {}
+	if r.files > 0 then
+		table.insert(rows, { id = "commit_push", label = t("dock.commit_push") })
+		table.insert(rows, { id = "commit", label = t("dock.commit_only") })
+	end
+	if r.ahead > 0 then
+		table.insert(rows, { id = "push", label = push_label(r) })
+	end
+	if r.upstream and not r.operation then
+		table.insert(rows, { id = "pull", label = pull_label(r) })
+	end
+	if repo.base(r) then
+		table.insert(rows, "-")
+		table.insert(rows, { id = "pr", label = t("dock.pr") .. "…" })
+	end
+	table.insert(rows, "-")
+	table.insert(rows, { id = "settings", label = t("settings.title") .. "…" })
+	return rows
+end
+
+local function press(cx: any)
+	local r = repo.shown
+	local what = r and leading(r)
+	if what == "commit" then
+		commit.start(cx, settings.get("push"))
+	elseif what == "pull" then
+		commit.pull(cx)
+	elseif what == "push" then
+		commit.push(cx)
+	elseif r then
+		commit.submit(r.root, cx)
+	end
+end
+dock.press = press
+
+local function choose(id: string, cx: any)
+	if id == "commit_push" or id == "commit" then
+		commit.start(cx, id == "commit_push")
+	elseif id == "push" then
+		commit.push(cx)
+	elseif id == "pull" then
+		commit.pull(cx)
+	elseif id == "pr" then
+		commit.pull_request(cx)
+	elseif id == "settings" then
+		dock.settings(cx)
+	end
+end
+
+local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
+	local running = r and commit.busy[r.root]
+	if not running and draft and draft.writing then
+		running = { key = "dock.writing", args = { name = draft.by.name } }
+	end
+	local what = r and leading(r) or ""
+	if not r or (what == "" and not running and not draft) then
+		if dock_on then
+			tern.ui.unmount(DOCK)
+			dock_on = false
 		end
 		return
 	end
 	local model = {
-		added = "+" .. tern.i18n.number(d.added),
-		removed = "−" .. tern.i18n.number(d.removed),
-		dirty = dirty,
+		added = "+" .. tern.i18n.number(r.added),
+		removed = "−" .. tern.i18n.number(r.removed),
+		dirty = r.files > 0,
 		changes = t("dock.changes"),
+		behind = if r.behind > 0 and what ~= "pull" then tern.i18n.number(r.behind) else nil,
+		behind_hint = t("dock.behind", { count = r.behind }),
 		action = if running
 			then t(running.key, running.args)
-			elseif dirty then dock.action()
-			else `{t("dock.push")} ↑{tern.i18n.number(d.ahead)}`,
+			elseif what == "pull" then pull_label(r)
+			elseif what == "push" then push_label(r)
+			elseif what == "" then t("dock.pr")
+			else dock.action(),
+		-- The other labels bring an arrow with their count.
+		arrow = what == "commit",
 		busy = running ~= nil,
-		hint = if d.branch then t("dock.branch", { name = d.branch }) else t("dock.detached"),
+		hint = if r.branch then t("dock.branch", { name = r.branch }) else t("dock.detached"),
+		more = t("dock.more"),
+		menu = menu(r),
 	}
-	if mounted then
-		tern.ui.update(MOUNT, model)
+	if dock_on then
+		tern.ui.update(DOCK, model)
 		return
 	end
-	mounted = true
-	tern.ui.mount(MOUNT, {
+	dock_on = true
+	tern.ui.mount(DOCK, {
 		ui = "dock",
 		slot = "overlay.panel",
 		model = model,
 		event = function(ev, cx)
-			if ev.ev ~= "click" then
-				return
-			elseif ev.key == "changes" then
+			if ev.ev == "changes" then
 				cx:command("review_changes")
-			elseif ev.key == "commit" then
-				dock.commit(cx)
+			elseif ev.ev == "press" then
+				press(cx)
+			elseif ev.ev == "choose" then
+				choose(ev.value, cx)
 			end
 		end,
 		closed = function()
-			mounted = false
+			dock_on = false
 		end,
 	})
 end
 
-local function sum(files: { any }, side: string): (number, number)
-	local added, removed = 0, 0
-	for _, file in files do
-		local stat = file[side]
-		if stat then
-			added += stat[1]
-			removed += stat[2]
-		end
-	end
-	return added, removed
+local function card_model(d: commit.Draft): any
+	local r, name = d.repo, d.by.name
+	local request = d.kind == "pr"
+	local go = t(if request then "dock.pr" elseif d.push then "dock.commit_push" else "dock.commit")
+	return {
+		project = projects.base(r.root),
+		branch = r.branch .. (if d.base then ` → {d.base}` else ""),
+		request = request,
+		files = if request
+			then ""
+			elseif r.staged > 0 then t("dock.staged", { count = r.staged })
+			else t("dock.files", { count = r.files }),
+		subject = d.subject,
+		body = d.body,
+		filled = d.filled,
+		fresh = d.fresh,
+		writing = d.writing,
+		status = t("dock.writing", { name = name }),
+		placeholder = if request then t("dock.pr_title") else t("dock.message", { name = name }),
+		details = t("dock.details"),
+		close = t("add.close"),
+		-- With nothing written yet, the button asks the agent; it says so when a look comes first.
+		write = if request or settings.get("preview") then t("dock.write", { name = name }) else go,
+		go = go,
+	}
 end
 
-local function finish(id: number, started: number, found: Dock?)
-	if id ~= read_id then
+local function draw_card(draft: commit.Draft?)
+	if card_on and card_on ~= draft then
+		tern.ui.unmount(CARD)
+		card_on = nil
+	end
+	if not draft then
+		return
+	elseif card_on then
+		tern.ui.update(CARD, card_model(draft))
 		return
 	end
-	reading = nil
-	shown = found
-	dock.draw()
-	rest = tern.timer(math.max(REST_MS, (tern.now() - started) * 20), dock.refresh)
-end
-
-function dock.refresh(cx: any)
-	local pane = cx.session:focused()
-	local info = pane and cx.session:pane(pane)
-	-- A page or a note beside the project has no directory: stay with the repository shown.
-	local at = if info and info.cwd ~= "" then info.cwd else shown and shown.root
-	if not at or reading == at then
-		return
-	end
-	if rest then
-		rest:cancel()
-	end
-	read_id += 1
-	reading = at
-	local id, started = read_id, tern.now()
-	cx.git:repo(at):next(function(repo, err, cx)
-		if err or not cx then
-			finish(id, started, nil)
-			return
-		end
-		cx.git:status(repo):next(function(status, err)
-			if err then
-				finish(id, started, nil)
-				return
+	card_on = draft
+	tern.ui.mount(CARD, {
+		ui = "commit",
+		slot = "overlay.panel",
+		model = card_model(draft),
+		event = function(ev, cx)
+			if ev.ev == "subject" then
+				draft.subject = ev.value
+			elseif ev.ev == "body" then
+				draft.body = ev.value
+			elseif ev.ev == "submit" then
+				commit.submit(draft.repo.root, cx)
+			elseif ev.ev == "close" then
+				commit.close(draft.repo.root)
 			end
-			local a1, r1 = sum(status.staged, "staged_stat")
-			local a2, r2 = sum(status.unstaged, "unstaged_stat")
-			finish(id, started, {
-				root = repo.root,
-				branch = repo.branch,
-				upstream = repo.upstream,
-				operation = repo.operation,
-				ahead = repo.ahead,
-				added = a1 + a2,
-				removed = r1 + r2,
-				files = #status.staged + #status.unstaged + #status.conflicts,
-				staged = #status.staged,
-				conflicts = #status.conflicts,
-			})
-		end)
-	end)
+		end,
+		closed = function()
+			card_on = nil
+		end,
+	})
+	-- Coming back to this repository later must not take the keys from the terminal.
+	draft.fresh = false
 end
 
--- `key` names the message for what starts in `root`; nil when it is over.
-local function settle(root: string, key: string?, cx: any, args: any)
-	busy[root] = (if key then { key = key, args = args } else nil) :: any
-	dock.draw()
-	if not key then
-		reading = nil
-		dock.refresh(cx)
-	end
-end
-
-local function done(d: Dock, title: string)
-	run(d.root, { "git", "log", "-1", "--format=%h %s" }, 10000, function(last, cx)
-		cx:toast("success", t(title, { branch = d.branch :: string }), (string.gsub(last.stdout, "%s+$", "")))
-		settle(d.root, nil, cx)
-	end)
-end
-
-local function push(d: Dock, committed: boolean, cx: any)
-	settle(d.root, "dock.pushing", cx)
-	local argv = if d.upstream then { "git", "push" } else { "git", "push", "-u", "origin", "HEAD" }
-	run(d.root, argv, 600000, function(pushed, cx)
-		if pushed.status ~= 0 then
-			cx:toast("error", t(if committed then "dock.kept" else "dock.push_failed"), reason(pushed))
-			settle(d.root, nil, cx)
-			return
-		end
-		done(d, "dock.pushed")
-	end)
-end
-
-local function omp(): string
-	local managed = (tern.getenv("LOCALAPPDATA") or "") .. "/Tern/omp/bin/omp.exe"
-	return if tern.fs.exists(managed) then managed else "omp"
-end
-
-local function commit_all(d: Dock, message: string, by: writer.Writer, cx: any)
-	settle(d.root, if message == "" then "dock.writing" else "dock.committing", cx, { name = by.name })
-	run(d.root, { "git", "diff", "--cached", "--quiet" }, 60000, function(index)
-		local nothing_staged = index.status == 0
-		local function failed(title: string, why: string, cx: any)
-			cx:toast("error", title, why)
-			-- Leave the index as it was. Mid-merge a reset would drop the merge itself.
-			if nothing_staged and not d.operation then
-				run(d.root, { "git", "reset", "-q" }, 60000, function(_, cx)
-					settle(d.root, nil, cx)
-				end)
-			else
-				settle(d.root, nil, cx)
-			end
-		end
-		local function committed(result: process.Result, cx: any)
-			if result.status ~= 0 then
-				failed(t("dock.commit_failed"), reason(result), cx)
-			elseif settings.get("push") then
-				push(d, true, cx)
-			else
-				done(d, "dock.committed")
-			end
-		end
-		local function commit_with(text: string)
-			run(d.root, { "git", "commit", "-F", "-" }, 600000, committed, text)
-		end
-		local function write()
-			if message ~= "" then
-				commit_with(message)
-			elseif by.id == "omp" then
-				local argv = { omp(), "commit", "--no-changelog" }
-				local language = writer.language()
-				if language then
-					table.insert(argv, "--context=" .. language)
-				end
-				run(d.root, argv, 600000, committed)
-			else
-				writer.write(by, d.root, function(text, why, cx)
-					if text then
-						settle(d.root, "dock.committing", cx)
-						commit_with(text)
-					else
-						failed(t("dock.no_message", { name = by.name }), why or "", cx)
-					end
-				end)
-			end
-		end
-		if not nothing_staged then
-			write()
-			return
-		end
-		run(d.root, { "git", "add", "-A" }, 300000, function(added, cx)
-			if added.status == 0 then
-				write()
-			else
-				committed(added, cx)
-			end
-		end)
-	end)
-end
-
-function dock.commit(cx: any)
-	local d = shown
-	if not d or busy[d.root] then
-		return
-	elseif not d.branch then
-		cx:toast("warning", t("dock.detached"), t("dock.detached_hint"))
-		return
-	elseif d.conflicts > 0 then
-		cx:toast("warning", t("dock.conflicts"), t("dock.conflict_files", { count = d.conflicts }))
-		return
-	elseif d.files == 0 then
-		push(d, false, cx)
-		return
-	end
-	local by = writer.of(cx)
-	local what = if d.staged > 0 then t("dock.staged", { count = d.staged }) else t("dock.files", { count = d.files })
-	cx:prompt({
-		placeholder = `{t("dock.message", { name = by.name })} → {d.branch}, {what}`,
-		icon = "git-commit",
-		action = dock.action(),
-	}):next(function(text, _err, cx)
-		if text and cx and not busy[d.root] then
-			commit_all(d, (string.gsub(text, "^%s*(.-)%s*$", "%1")), by, cx)
-		end
-	end)
+function dock.draw()
+	local r = repo.shown
+	local draft = r and not commit.busy[r.root] and commit.drafts[r.root] or nil
+	draw_dock(r, draft)
+	draw_card(draft)
 end
 
 function dock.is_shown(): boolean
-	return mounted
+	return dock_on
 end
 
 return dock

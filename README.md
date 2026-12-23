@@ -22,9 +22,9 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/commit.webp" alt="The commit button, the message field, the agent writing and the push notification">
+<img src="docs/commit.webp" alt="The commit button, a message written by the agent and the push notification">
 <h3>Commits</h3>
-<p>See how many lines changed, then commit and push from the toolbar. Leave the message empty and the agent in that tab writes it for you.</p>
+<p>See how many lines changed, then commit and push from the toolbar. Leave the message empty and the agent in that tab writes one for you to check.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/projects.webp" alt="The dialog for adding a project">
@@ -55,8 +55,8 @@ tern plugin install github.com/sa413x/better-tern
 You need `git`, and `gh` signed in with `gh auth login` for GitHub repositories. To update, run the same
 command with `--force`; your settings stay.
 
-`Ctrl+Shift+U` adds a project, the other commands are in the palette. The settings are behind the gear
-in the **+ Project** dialog.
+`Ctrl+Shift+U` adds a project, the other commands are in the palette. The arrow beside the commit button
+has the rest: commit without a push, pull, a pull request when you’re on a branch, and the settings.
 
 > [!WARNING]
 > agy runs without permission prompts by default: it edits files and runs commands on its own.
@@ -73,10 +73,12 @@ in the **+ Project** dialog.
 | Sort tabs into projects automatically | on |
 | Who writes a message left empty | the tab’s agent, or omp without one |
 | Commit message language | as in recent commits |
+| Show the message before committing | on |
 | Push right after a commit | on |
 | Files pane on the right, and its width | off |
 
-If something is already staged, only that is committed, otherwise all changes are. Locked sessions keep
+If something is already staged, only that is committed, otherwise all changes are. New commits on the
+server show up as often as Tern’s own `git.auto_fetch_minutes` says, and your commits go on top of them. Locked sessions keep
 their tabs. The Files pane is moved with styles, so its border can’t be dragged while it’s on the right.
 
 </details>

@@ -1,0 +1,163 @@
+--!strict
+-- What git says about the repository of the focused pane.
+local run = require("./run").run
+
+export type Repo = {
+	root: string, branch: string?, upstream: string?, operation: string?, ahead: number, behind: number,
+	added: number, removed: number, files: number, staged: number, conflicts: number,
+}
+
+-- Git is reread at least this often, and rests twenty times as long as a read took.
+local REST_MS = 10000
+-- Asking the remote in the background may not put a sign-in on the screen.
+local QUIET = { GCM_INTERACTIVE = "never", SSH_ASKPASS_REQUIRE = "never" }
+
+local repo = {
+	shown = nil :: Repo?,
+	changed = (nil :: any) :: () -> (), -- the window's part
+}
+
+local read_id = 0
+local reading: string? = nil
+local rest: any = nil
+local fetched: { [string]: number } = {} -- by root: when its remote was last asked
+type Remote = { exists: boolean, github: boolean, default: string? }
+local remotes: { [string]: Remote } = {} -- by root and upstream
+
+local function sum(files: { any }, side: string): (number, number)
+	local added, removed = 0, 0
+	for _, file in files do
+		local stat = file[side]
+		if stat then
+			added += stat[1]
+			removed += stat[2]
+		end
+	end
+	return added, removed
+end
+
+-- Learns of new commits as often as Tern's own setting for that says.
+local function fetch(root: string, cx: any)
+	local minutes, last = cx.settings:get("git.auto_fetch_minutes"), fetched[root]
+	if minutes <= 0 or (last and tern.now() - last < minutes * 60000) then
+		return
+	end
+	fetched[root] = tern.now()
+	run(root, { "git", "fetch", "-q" }, 120000, function(result, cx)
+		if result.status == 0 then
+			repo.reread(cx)
+		end
+	end, { env = QUIET })
+end
+
+local function remote_of(root: string, upstream: string?): Remote
+	local key = root .. "\n" .. (upstream or "")
+	local known = remotes[key]
+	if not known then
+		known = { exists = false, github = false, default = nil }
+		remotes[key] = known
+		run(root, { "git", "config", "--get", "remote.origin.url" }, 10000, function(url, cx)
+			known.exists = url.stdout ~= ""
+			known.github = string.find(url.stdout, "github.com", 1, true) ~= nil
+			if known.exists and not upstream then
+				repo.reread(cx) -- its commits can be counted now
+			else
+				repo.changed()
+			end
+		end)
+		run(root, { "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD" }, 10000, function(head)
+			known.default = string.match(head.stdout, "^origin/(%S+)")
+			repo.changed()
+		end)
+	end
+	return known
+end
+
+-- The branch a pull request from `r` would go to; nil on that branch itself and away from GitHub.
+function repo.base(r: Repo): string?
+	local remote = remote_of(r.root, r.upstream)
+	if not remote.github or not r.branch then
+		return nil
+	elseif remote.default then
+		return if r.branch ~= remote.default then remote.default else nil
+	end
+	return if r.branch ~= "main" and r.branch ~= "master" then "main" else nil
+end
+
+local function finish(id: number, started: number, found: Repo?, cx: any)
+	if id ~= read_id then
+		return
+	end
+	reading = nil
+	repo.shown = found
+	repo.changed()
+	rest = tern.timer(math.max(REST_MS, (tern.now() - started) * 20), repo.refresh)
+	if found and found.upstream and cx then
+		fetch(found.root, cx)
+	end
+end
+
+function repo.refresh(cx: any)
+	local pane = cx.session:focused()
+	local info = pane and cx.session:pane(pane)
+	-- A page or a note beside the project has no directory: stay with the repository shown.
+	local at = if info and info.cwd ~= "" then info.cwd else repo.shown and repo.shown.root
+	if not at or reading == at then
+		return
+	end
+	if rest then
+		rest:cancel()
+	end
+	read_id += 1
+	reading = at
+	local id, started = read_id, tern.now()
+	cx.git:repo(at):next(function(found, err, cx)
+		if err or not cx then
+			finish(id, started, nil, cx)
+			return
+		end
+		cx.git:status(found):next(function(status, err, cx)
+			if err then
+				finish(id, started, nil, cx)
+				return
+			end
+			local a1, r1 = sum(status.staged, "staged_stat")
+			local a2, r2 = sum(status.unstaged, "unstaged_stat")
+			local read: Repo = {
+				root = found.root,
+				branch = found.branch,
+				upstream = found.upstream,
+				operation = found.operation,
+				ahead = found.ahead,
+				behind = found.behind,
+				added = a1 + a2,
+				removed = r1 + r2,
+				files = #status.staged + #status.unstaged + #status.conflicts,
+				staged = #status.staged,
+				conflicts = #status.conflicts,
+			}
+			if read.upstream or not read.branch or not remote_of(read.root, nil).exists then
+				finish(id, started, read, cx)
+				return
+			end
+			-- A branch not pushed yet: what no branch of the remote has.
+			run(read.root, { "git", "rev-list", "--count", "HEAD", "--not", "--remotes=origin" }, 30000, function(count, cx)
+				read.ahead = tonumber(count.stdout) or 0
+				finish(id, started, read, cx)
+			end)
+		end)
+	end)
+end
+
+-- After something changed the repository, whatever a read under way saw.
+function repo.reread(cx: any)
+	reading = nil
+	repo.refresh(cx)
+end
+
+-- The remote turned out to have more than was known.
+function repo.ask_again(root: string)
+	fetched[root] = nil
+end
+
+return repo
