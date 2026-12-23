@@ -7,7 +7,7 @@ local repo = require("./repo")
 local settings = require("./settings")
 local t = require("./text")
 
-local DOCK, CARD = "dock", "commit"
+local DOCK = "dock"
 
 local dock = {
 	settings = (nil :: any) :: (cx: any) -> (), -- opens the settings; the window's part
@@ -15,6 +15,8 @@ local dock = {
 
 local dock_on = false
 local card_on: commit.Draft? = nil
+-- Its mount. Every card gets one of its own: put in the place of another, it would show the text typed there.
+local card, cards = "", 0
 
 -- What the button does with changes.
 function dock.action(): string
@@ -91,10 +93,8 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 	end
 	local what = r and leading(r) or ""
 	if not r or (what == "" and not running and not draft) then
-		if dock_on then
-			tern.ui.unmount(DOCK)
-			dock_on = false
-		end
+		dock_on = false
+		tern.ui.unmount(DOCK)
 		return
 	end
 	local model = {
@@ -117,11 +117,11 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 		more = t("dock.more"),
 		menu = menu(r),
 	}
-	if dock_on then
-		tern.ui.update(DOCK, model)
+	dock_on = true
+	-- Whether it is mounted is Tern's to say: a handler cut off for running too long may never have got there.
+	if pcall(tern.ui.update, DOCK, model) then
 		return
 	end
-	dock_on = true
 	tern.ui.mount(DOCK, {
 		ui = "dock",
 		slot = "overlay.panel",
@@ -134,9 +134,6 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 			elseif ev.ev == "choose" then
 				choose(ev.value, cx)
 			end
-		end,
-		closed = function()
-			dock_on = false
 		end,
 	})
 end
@@ -169,18 +166,17 @@ local function card_model(d: commit.Draft): any
 end
 
 local function draw_card(draft: commit.Draft?)
-	if card_on and card_on ~= draft then
-		tern.ui.unmount(CARD)
-		card_on = nil
+	if draft == card_on and (not draft or pcall(tern.ui.update, card, card_model(draft))) then
+		return
 	end
+	tern.ui.unmount(card)
+	card_on = draft
 	if not draft then
 		return
-	elseif card_on then
-		tern.ui.update(CARD, card_model(draft))
-		return
 	end
-	card_on = draft
-	tern.ui.mount(CARD, {
+	cards += 1
+	card = "commit-" .. cards
+	tern.ui.mount(card, {
 		ui = "commit",
 		slot = "overlay.panel",
 		model = card_model(draft),
@@ -194,9 +190,6 @@ local function draw_card(draft: commit.Draft?)
 			elseif ev.ev == "close" then
 				commit.close(draft.repo.root)
 			end
-		end,
-		closed = function()
-			card_on = nil
 		end,
 	})
 	-- Coming back to this repository later must not take the keys from the terminal.

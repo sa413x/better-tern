@@ -50,7 +50,7 @@ local function draw(ui: any, model: any)
 	ui.text("title", m.title)
 	ui.attr("card", "aria-label", m.title)
 	ui.attr("close", "title", m.close)
-	-- The row about agy comes and goes with agy itself, the pane's width with its side.
+	-- The row about agy comes and goes with agy itself.
 	local kept: { [string]: boolean } = {}
 	for _, section in m.sections do
 		for _, row in section.rows do

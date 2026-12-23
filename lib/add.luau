@@ -356,14 +356,12 @@ local function act(text: string)
 end
 
 function close()
-	if opened then
-		opened = false
-		tern.ui.unmount(DIALOG)
-	end
+	opened = false
+	tern.ui.unmount(DIALOG)
 end
 
 local function open()
-	opened, note, repos, agent = true, nil, nil, agents.default()
+	note, repos, agent = nil, nil, agents.default()
 	tern.ui.mount(DIALOG, {
 		ui = "add",
 		slot = "overlay.modal",
@@ -393,6 +391,7 @@ local function open()
 			opened = false
 		end,
 	})
+	opened = true
 	agents.find(function()
 		if not agents.installed[agent] then
 			agent = "omp"

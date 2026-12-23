@@ -1,0 +1,16 @@
+/* As Tern's own border: a line in the accent under the pointer. */
+.bt-grip { position: absolute; inset: 0; }
+.grip {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	right: calc(var(--bt-files, 0px) - 3px);
+	width: 7px;
+	cursor: col-resize;
+	pointer-events: auto;
+	transition: background 0.15s var(--ease);
+}
+.grip:hover, .held {
+	transition: background 0s;
+	background: linear-gradient(90deg, transparent 3px, var(--accent-ring) 3px 4px, transparent 4px);
+}

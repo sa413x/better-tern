@@ -1,7 +1,7 @@
 schema = 1
 id = "better-tern"
 name = "Better Tern"
-version = "1.2.1"
+version = "1.2.2"
 description = "One session per project, projects added in a couple of keys, and commit with push in the toolbar."
 icon = "folder"
 window = "window.luau"
@@ -22,6 +22,10 @@ styles = ["styles/dock.css"]
 [ui.commit]
 entry = "ui/commit.luau"
 styles = ["styles/commit.css"]
+
+[ui.grip]
+entry = "ui/grip.luau"
+styles = ["styles/grip.css"]
 
 [ui.settings]
 entry = "ui/settings.luau"

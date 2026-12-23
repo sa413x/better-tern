@@ -24,3 +24,13 @@ html.tn-update { --gd-update: 150px; }
 /* There it keeps clear of a Files pane on the right (`lib/files.luau`). */
 html:not(.tabs-v) .plugin-mount:has(.gd-dock) { right: calc(12px + var(--bt-files, 0px)); }
 html:not(.tabs-v) .plugin-mount:has(.bt-commit) { top: 84px; right: calc(12px + var(--bt-files, 0px)); }
+
+/* The border of a Files pane on the right (`ui/grip.luau`); Tern has none while the pane lies over the blocks.
+   `--bt-edge` is the gap each interface style leaves on the pane's far side. */
+html { --bt-edge: 0px; }
+html.dense-islands { --bt-edge: 4px; }
+html.lay-tiles { --bt-edge: -2px; }
+html.lay-tiles.dense-islands { --bt-edge: -3px; }
+.plugin-mount:has(.bt-grip) { top: 40px; bottom: 0; right: var(--bt-edge); width: 600px; pointer-events: none; }
+html.lay-dock .plugin-mount:has(.bt-grip) { bottom: 66px; }
+html:not(:has(.tn-stage > .ft.on)) .plugin-mount:has(.bt-grip), html.ft-over .plugin-mount:has(.bt-grip) { display: none; }

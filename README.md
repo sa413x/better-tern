@@ -75,11 +75,11 @@ has the rest: commit without a push, pull, a pull request when you’re on a bra
 | Commit message language | as in recent commits |
 | Show the message before committing | on |
 | Push right after a commit | on |
-| Files pane on the right, and its width | off |
+| Files pane on the right | off |
 
 If something is already staged, only that is committed, otherwise all changes are. New commits on the
 server show up as often as Tern’s own `git.auto_fetch_minutes` says, and your commits go on top of them. Locked sessions keep
-their tabs. The Files pane is moved with styles, so its border can’t be dragged while it’s on the right.
+their tabs.
 
 </details>
 

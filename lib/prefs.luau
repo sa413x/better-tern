@@ -60,24 +60,6 @@ local function language_row(): Row
 	}
 end
 
--- The widths Tern allows, and the one it has.
-local function width_row(): Row
-	local widths, options = { files.width }, {} :: { Option }
-	for width = 200, 560, 40 do
-		if width ~= files.width then
-			table.insert(widths, width)
-		end
-	end
-	table.sort(widths)
-	for _, width in widths do
-		table.insert(options, { id = tostring(width), label = `{width} px` })
-	end
-	return {
-		id = "files_width", label = t("settings.files_width"),
-		value = tostring(files.width), options = options, icon = "chev",
-	}
-end
-
 local function model(): any
 	-- An agent chosen and since removed stays in its menu.
 	local function has(id: string, chosen: string): boolean
@@ -104,10 +86,9 @@ local function model(): any
 		table.insert(opening, switch("agy_free"))
 	end
 	table.insert(opening, switch("group"))
-	local pane = { switch("files_right") }
-	if settings.get("files_right") then
-		table.insert(pane, width_row())
-	end
+	local pane: { Row } = {
+		{ id = "files_right", label = t("settings.files_right"), on = settings.get("files_right") },
+	}
 	return {
 		title = "Better Tern",
 		close = t("add.close"),
@@ -124,10 +105,8 @@ local function model(): any
 end
 
 local function close()
-	if opened then
-		opened = false
-		tern.ui.unmount(DIALOG)
-	end
+	opened = false
+	tern.ui.unmount(DIALOG)
 end
 
 function prefs.draw()
@@ -151,19 +130,13 @@ function prefs.open(cx: any)
 		close()
 		return
 	end
-	opened = true
-	files.draw(cx)
 	tern.ui.mount(DIALOG, {
 		ui = "settings",
 		slot = "overlay.modal",
 		model = model(),
 		event = function(ev, cx)
 			if ev.ev == "choose" then
-				if ev.key == "files_width" then
-					files.resize(cx, tonumber(ev.value) :: number)
-				else
-					settings.set(ev.key, ev.value)
-				end
+				settings.set(ev.key, ev.value)
 				prefs.changed()
 			elseif ev.ev == "switch" then
 				settings.set(ev.key, ev.value == "true")
@@ -184,6 +157,7 @@ function prefs.open(cx: any)
 			opened = false
 		end,
 	})
+	opened = true
 	agents.find(prefs.draw)
 end
 
