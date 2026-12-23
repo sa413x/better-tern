@@ -1,7 +1,7 @@
 schema = 1
 id = "better-tern"
 name = "Better Tern"
-version = "1.2.2"
+version = "1.2.3"
 description = "One session per project, projects added in a couple of keys, and commit with push in the toolbar."
 icon = "folder"
 window = "window.luau"

@@ -73,9 +73,12 @@ has the rest: commit without a push, pull, a pull request when you’re on a bra
 | Sort tabs into projects automatically | on |
 | Who writes a message left empty | the tab’s agent, or omp without one |
 | Commit message language | as in recent commits |
+| Conventional Commits | off |
 | Show the message before committing | on |
 | Push right after a commit | on |
 | Files pane on the right | off |
+
+omp writes with the model of its `commit` role, or `smol` when there’s none.
 
 If something is already staged, only that is committed, otherwise all changes are. New commits on the
 server show up as often as Tern’s own `git.auto_fetch_minutes` says, and your commits go on top of them. Locked sessions keep

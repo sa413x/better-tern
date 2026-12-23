@@ -97,7 +97,17 @@ local function model(): any
 			{
 				id = "commits",
 				title = t("settings.commits"),
-				rows = { choice("writer", writers), language_row(), switch("preview"), switch("push") },
+				rows = {
+					choice("writer", writers),
+					language_row(),
+					{
+						-- A name and its own notation, the same in every language.
+						id = "conventional", label = "Conventional Commits", hint = "feat: …, fix: …, docs: …",
+						on = settings.get("conventional"),
+					},
+					switch("preview"),
+					switch("push"),
+				},
 			},
 			{ id = "files", title = t("settings.files"), rows = pane },
 		},
