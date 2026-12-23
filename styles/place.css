@@ -1,0 +1,19 @@
+/* The "+ Project" row goes above the sessions; the sidebar's own place for a panel is under the filter. */
+#sidebar > .plugin-mount:has(.plus) { order: -1; }
+
+/* The dock sits beside the toolbar's icons, where it covers no block. With tabs along the top that row is
+   taken, and the dock keeps the slot's own place below it. */
+html.tabs-v .plugin-mount:has(.gd-dock) {
+	top: 6px;
+	right: calc(256px + var(--gd-caption, 0px) + var(--gd-update, 0px));
+}
+/* The window's own minimize, maximize and close buttons. */
+html.csd { --gd-caption: 100px; }
+/* The button of an update that waits. */
+html.tn-update { --gd-update: 150px; }
+/* Too narrow for that row: the slot's own place again. */
+@media (max-width: 1200px) {
+	html.tabs-v .plugin-mount:has(.gd-dock) { top: 50px; right: calc(12px + var(--bt-files, 0px)); }
+}
+/* There it keeps clear of a Files pane on the right (`lib/files.luau`). */
+html:not(.tabs-v) .plugin-mount:has(.gd-dock) { right: calc(12px + var(--bt-files, 0px)); }

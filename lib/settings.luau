@@ -1,0 +1,26 @@
+--!strict
+-- What the user chose in the settings dialog. Only choices that differ from the defaults are stored.
+local DEFAULTS: { [string]: any } = {
+	agent = "omp", -- opens a new project
+	agy_free = true, -- agy acts without asking
+	group = true, -- tabs move to their project by themselves
+	writer = "tab", -- of a message left empty: the tab's agent, or always the one named
+	language = "log", -- of a written message: that of the recent commits, or a language tag
+	push = true, -- after each commit
+	files_right = false, -- the Files pane's side
+}
+
+local settings = {}
+
+function settings.get(name: string): any
+	local chosen = (tern.kv.get("settings") or {})[name]
+	return if chosen == nil then DEFAULTS[name] else chosen
+end
+
+function settings.set(name: string, value: any)
+	local chosen = tern.kv.get("settings") or {}
+	chosen[name] = if value == DEFAULTS[name] then nil else value
+	tern.kv.set("settings", if next(chosen) then chosen else nil)
+end
+
+return settings

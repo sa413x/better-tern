@@ -1,0 +1,24 @@
+schema = 1
+id = "better-tern"
+name = "Better Tern"
+version = "1.1.0"
+description = "One session per project, projects added in a couple of keys, and commit with push in the toolbar."
+icon = "folder"
+window = "window.luau"
+styles = ["styles/place.css"]
+
+[ui.add]
+entry = "ui/add.luau"
+styles = ["styles/add.css"]
+
+[ui.plus]
+entry = "ui/plus.luau"
+styles = ["styles/plus.css"]
+
+[ui.dock]
+entry = "ui/dock.luau"
+styles = ["styles/dock.css"]
+
+[ui.settings]
+entry = "ui/settings.luau"
+styles = ["styles/settings.css"]
