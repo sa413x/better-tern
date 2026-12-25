@@ -62,7 +62,7 @@ Once a day the plugin looks on GitHub for a new version and tells you about it. 
 or run the install command with `--force`. Your settings stay either way.
 
 > [!WARNING]
-> agy runs without permission prompts by default: it edits files and runs commands on its own.
+> agy runs without permission prompts by default: it edits files and runs commands on its own, also after Tern restarts.
 > You can turn this off in the settings.
 
 <details>

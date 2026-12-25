@@ -38,8 +38,9 @@ local function omp(): string
 	return if tern.fs.exists(managed) then managed else "omp"
 end
 
--- None of them may touch anything: agy turns down every tool that asks, omp and Claude get no tools,
--- Codex runs in its read-only sandbox, and Kimi is ended when it reaches for a tool (`acp.luau`).
+-- None of them may touch anything: agy asks before every tool, whatever the user allows it elsewhere,
+-- and nobody is there to agree, omp and Claude get no tools, Codex runs in its read-only sandbox, and
+-- Kimi is ended when it reaches for a tool (`acp.luau`).
 -- omp takes the first of its model roles that has a model.
 local OMP: Writer = {
 	id = "omp",
@@ -54,7 +55,10 @@ local WRITERS: { Writer } = {
 	{
 		id = "agy",
 		name = "agy",
-		argv = { "agy", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands" },
+		argv = {
+			"agy", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands",
+			"--settings", '{"toolPermission":"strict"}',
+		},
 		input = function(prompt)
 			return tern.json.encode({ event = "user", message = { content = prompt } }) .. "\n"
 		end,
