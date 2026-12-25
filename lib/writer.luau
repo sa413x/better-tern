@@ -175,13 +175,14 @@ local function tidy(reply: string): string
 	return (string.gsub(text, "^%s*(.-)%s*$", "%1"))
 end
 
-local function git(root: string, args: { string }, env: { [string]: string }?, next: (string) -> ())
+-- `next` gets the beginning of what git says, and whether there was more.
+local function git(root: string, args: { string }, env: { [string]: string }?, next: (string, boolean) -> ())
 	local argv = { "git", "-c", "core.quotepath=off" }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
 	run(root, argv, 120000, function(result)
-		next(if result.status == 0 then utf8_only(result.stdout) else "")
+		next(if result.status == 0 then utf8_only(result.stdout, MOST_DIFF) else "", #result.stdout > MOST_DIFF)
 	end, { env = env })
 end
 
@@ -237,8 +238,8 @@ local function ask(w: Writer, prompt: string, done: Done)
 	end, { stdin = if w.input then w.input(prompt) else prompt })
 end
 
-local function clipped(diff: string): string
-	return (if #diff > MOST_DIFF then "Diff (its beginning):\n" else "Diff:\n") .. utf8_only(string.sub(diff, 1, MOST_DIFF))
+local function titled(diff: string, cut: boolean): string
+	return (if cut then "Diff (its beginning):\n" else "Diff:\n") .. diff
 end
 
 local STAT = "--stat=120,90,80"
@@ -249,7 +250,7 @@ function writer.message(w: Writer, root: string, plan: index.Plan, refused: stri
 	local function with(env: { [string]: string }?, over: () -> ())
 		git(root, { "log", "-8", "--format=%s" }, nil, function(recent)
 			git(root, { "diff", "--cached", "--no-color", "--no-ext-diff", STAT }, env, function(stat)
-				git(root, { "diff", "--cached", "--no-color", "--no-ext-diff" }, env, function(diff)
+				git(root, { "diff", "--cached", "--no-color", "--no-ext-diff" }, env, function(diff, cut)
 					over()
 					ask(w, table.concat({
 						"Write the git commit message for the staged changes below. Everything you need is here:"
@@ -271,7 +272,7 @@ function writer.message(w: Writer, root: string, plan: index.Plan, refused: stri
 						another(refused),
 						"Recent commits:\n" .. recent,
 						"Changed files:\n" .. stat,
-						clipped(diff),
+						titled(diff, cut),
 					}, "\n"), if details
 						then done
 						else function(text: string?, why: string?, cx: any)
@@ -292,7 +293,7 @@ end
 function writer.pull_request(w: Writer, root: string, base: string, refused: string?, done: Done)
 	git(root, { "log", "--reverse", "--format=- %s%n%w(0,2,2)%b", `origin/{base}..HEAD` }, nil, function(commits)
 		git(root, { "diff", "--no-color", "--no-ext-diff", STAT, `origin/{base}...HEAD` }, nil, function(stat)
-			git(root, { "diff", "--no-color", "--no-ext-diff", `origin/{base}...HEAD` }, nil, function(diff)
+			git(root, { "diff", "--no-color", "--no-ext-diff", `origin/{base}...HEAD` }, nil, function(diff, cut)
 				ask(w, table.concat({
 					"Write the title and description of the pull request with the commits below. Everything you need is"
 						.. " here: run no tools and read no files.",
@@ -305,7 +306,7 @@ function writer.pull_request(w: Writer, root: string, base: string, refused: str
 					another(refused),
 					"Commits:\n" .. commits,
 					"Changed files:\n" .. stat,
-					clipped(diff),
+					titled(diff, cut),
 				}, "\n"), done)
 			end)
 		end)

@@ -23,17 +23,22 @@ local card_on: commit.Draft? = nil
 -- Its mount. Every card gets one of its own: put in the place of another, it would show the text typed there.
 local card, cards = "", 0
 
+-- How many new commits the server has. After a rebase here, those it has are the branch's own old ones.
+local function news(r: repo.Repo): number
+	return if commit.is_rewritten(r) then 0 else r.behind
+end
+
 -- What the button does now. A pull request is never it.
 local function leading(r: repo.Repo): string
-	return if r.files > 0 then "commit" elseif r.behind > 0 then "pull" elseif r.ahead > 0 then "push" else ""
+	return if r.files > 0 then "commit" elseif news(r) > 0 then "pull" elseif r.ahead > 0 then "push" else ""
 end
 
 local function pull_label(r: repo.Repo): string
-	return t("dock.pull") .. (if r.behind > 0 then ` ↓{tern.i18n.number(r.behind)}` else "")
+	return t("dock.pull") .. (if news(r) > 0 then ` ↓{tern.i18n.number(news(r))}` else "")
 end
 
 local function push_label(r: repo.Repo): string
-	return `{t("dock.push")} ↑{tern.i18n.number(r.ahead)}`
+	return `{t(if commit.is_rewritten(r) then "desk.force_push" else "dock.push")} ↑{tern.i18n.number(r.ahead)}`
 end
 
 local function menu(r: repo.Repo): { any }
@@ -112,8 +117,8 @@ local function work_model(r: repo.Repo, draft: commit.Draft?): any
 		removed = "−" .. tern.i18n.number(r.removed),
 		dirty = r.files > 0,
 		changes = t("dock.changes"),
-		behind = if r.behind > 0 and what ~= "pull" then tern.i18n.number(r.behind) else nil,
-		behind_hint = t("dock.behind", { count = r.behind }),
+		behind = if news(r) > 0 and what ~= "pull" then tern.i18n.number(news(r)) else nil,
+		behind_hint = t("dock.behind", { count = news(r) }),
 		action = if running
 			then t(running.key, running.args)
 			elseif what == "pull" then pull_label(r)
@@ -193,6 +198,8 @@ local function draw_card(draft: commit.Draft?)
 				commit.tick(draft.repo.root, if ev.value ~= "" then ev.value else nil, ev.ev == "tick")
 			elseif ev.ev == "rewrite" then
 				commit.rewrite(draft.repo.root, writer.named(ev.value))
+			elseif ev.ev == "stop" then
+				commit.stop(draft.repo.root)
 			elseif ev.ev == "submit" then
 				commit.submit(draft.repo.root, cx)
 			elseif ev.ev == "close" then

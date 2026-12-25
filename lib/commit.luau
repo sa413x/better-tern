@@ -18,6 +18,7 @@ export type Draft = {
 	subject: string,
 	body: string,
 	writing: boolean,
+	turn: number, -- grows with each text asked for, and when the user doesn't want to wait for one any more
 	filled: number, -- grows when a text is put in that the user didn't type
 	fresh: boolean, -- just asked for, so its field takes the keys
 	push: boolean, -- after the commit
@@ -31,6 +32,8 @@ local commit = {
 	drafts = {} :: { [string]: Draft }, -- by repository root
 	rounds = {} :: { [string]: number }, -- by root: grows when a draft goes to git or comes back from it
 	busy = {} :: { [string]: { key: string, args: any } }, -- by root: the message saying what runs there
+	-- By root: a branch whose commits the server has were given another base, and the last of them there.
+	rewritten = {} :: { [string]: { branch: string, from: string } },
 	changed = (nil :: any) :: () -> (), -- the window's part
 }
 
@@ -40,7 +43,7 @@ end
 
 local function draft(kind: string, r: Repo, by: writer.Writer, base: string?): Draft
 	return {
-		kind = kind, repo = r, by = by, subject = "", body = "", writing = false, filled = 0, fresh = false,
+		kind = kind, repo = r, by = by, subject = "", body = "", writing = false, turn = 0, filled = 0, fresh = false,
 		push = settings.get("push"), base = base, ticks = {}, rest = nil, quiet = nil,
 	}
 end
@@ -109,12 +112,26 @@ local function done(r: Repo, title: string)
 	end)
 end
 
+-- Whether the branch and the one on the server went apart by a rebase here, so that only a forced push fits.
+function commit.is_rewritten(r: Repo): boolean
+	local was = commit.rewritten[r.root]
+	return was ~= nil and was.branch == r.branch and r.ahead > 0 and r.behind > 0
+end
+
 local open_request: (r: Repo, base: string, by: writer.Writer, cx: any) -> ()
 
 local function push(r: Repo, committed: boolean, cx: any, after: ((cx: any) -> ())?)
 	commit.settle(r.root, "dock.pushing", cx)
 	local argv = if r.upstream then { "git", "push" } else { "git", "push", "-u", "origin", "HEAD" }
+	if commit.is_rewritten(r) then
+		-- The server lets go only of the commits known here: someone's newer ones stay safe.
+		local name = string.match(r.upstream :: string, "^[^/]+/(.+)$")
+		table.insert(argv, `--force-with-lease={name}:{commit.rewritten[r.root].from}`)
+	end
 	run(r.root, argv, 600000, function(pushed, cx)
+		if pushed.status == 0 then
+			commit.rewritten[r.root] = nil
+		end
 		if pushed.status ~= 0 then
 			cx:toast("error", t(if committed then "dock.kept" else "dock.push_failed"), reason(pushed))
 			repo.ask_again(r.root)
@@ -130,22 +147,33 @@ end
 
 local function pull(r: Repo, cx: any)
 	commit.settle(r.root, "dock.pulling", cx)
-	-- Commits of one's own go on top of the new ones.
-	local rebase = r.ahead > 0
-	run(r.root, { "git", "pull", if rebase then "--rebase" else "--ff-only" }, 600000, function(pulled, cx)
-		if pulled.status == 0 then
-			done(r, "dock.pulled")
+	local function fail(result: process.Result, cx: any)
+		cx:toast("error", t("dock.pull_failed"), reason(result))
+	end
+	repo.ask(r.root, false, function(asked, cx)
+		if asked.status ~= 0 then
+			fail(asked, cx)
+			commit.settle(r.root, nil, cx)
 			return
 		end
-		cx:toast("error", t("dock.pull_failed"), reason(pulled))
-		if rebase then
-			-- Out of a rebase that met a conflict; without one this does nothing.
-			run(r.root, { "git", "rebase", "--abort" }, 60000, function(_, cx)
+		-- Commits of one's own go on top of the new ones.
+		local rebase = r.ahead > 0
+		local argv = if rebase then { "git", "rebase" } else { "git", "merge", "--ff-only", "@{upstream}" }
+		run(r.root, argv, 600000, function(pulled, cx)
+			if pulled.status == 0 then
+				done(r, "dock.pulled")
+				return
+			end
+			fail(pulled, cx)
+			if rebase then
+				-- Out of a rebase that met a conflict; without one this does nothing.
+				run(r.root, { "git", "rebase", "--abort" }, 60000, function(_, cx)
+					commit.settle(r.root, nil, cx)
+				end)
+			else
 				commit.settle(r.root, nil, cx)
-			end)
-		else
-			commit.settle(r.root, nil, cx)
-		end
+			end
+		end)
 	end)
 end
 
@@ -247,8 +275,13 @@ local function fill(d: Draft)
 	local subject, body = trim(d.subject), trim(d.body)
 	local refused = if subject .. body ~= "" then trim(subject .. "\n\n" .. body) else nil
 	d.writing = true
+	d.turn += 1
+	local turn = d.turn
 	commit.changed()
 	local function written(text: string?, why: string?, cx: any)
+		if d.turn ~= turn then
+			return
+		end
 		d.writing = false
 		if commit.drafts[root] ~= d then
 			return
@@ -375,10 +408,8 @@ function commit.fetch(cx: any)
 		return
 	end
 	commit.settle(r.root, "desk.fetching", cx)
-	run(r.root, { "git", "fetch" }, 600000, function(result, cx)
-		if result.status == 0 then
-			repo.asked(r.root)
-		else
+	repo.ask(r.root, false, function(result, cx)
+		if result.status ~= 0 then
 			cx:toast("error", t("desk.not_fetched"), reason(result))
 		end
 		commit.settle(r.root, nil, cx)
@@ -394,7 +425,7 @@ end
 
 function commit.pull(cx: any)
 	local r = ready(cx)
-	if r and r.upstream and not r.operation then
+	if r and r.upstream and not r.operation and not commit.is_rewritten(r) then
 		pull(r, cx)
 	end
 end
@@ -458,6 +489,16 @@ function commit.rewrite(root: string, by: writer.Writer?)
 	if d.filled > 0 and not commit.is_blank(d) and commit.has_files(d) then
 		fill(d)
 	else
+		commit.changed()
+	end
+end
+
+-- Doesn't wait for the agent's text any more.
+function commit.stop(root: string)
+	local d = commit.drafts[root]
+	if d and d.writing then
+		d.writing = false
+		d.turn += 1
 		commit.changed()
 	end
 end

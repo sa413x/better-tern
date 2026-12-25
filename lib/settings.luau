@@ -10,6 +10,7 @@ local DEFAULTS: { [string]: any } = {
 	details = true, -- a written message may say more below its subject
 	preview = true, -- a written message waits for a look before it is committed
 	push = true, -- after each commit
+	ask_discard = true, -- before files go back to the last commit
 	files_right = false, -- the Files pane's side
 	updates = true, -- asks GitHub for a newer version once a day
 }

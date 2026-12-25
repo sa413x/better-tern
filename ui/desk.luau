@@ -3,8 +3,9 @@ local ask = require("ask")
 local branches = require("branches")
 local form = require("form")
 local kit = require("kit")
+local merge = require("merge")
 local shade = require("shade")
-local part, trim, ICONS = kit.part, kit.trim, kit.icons
+local part, ICONS = kit.part, kit.icons
 
 local MOST = 100 -- repositories to pick from; more of them are found by typing
 local COLUMNS = { "side", "list" } -- those whose width the user drags
@@ -226,17 +227,7 @@ local function draw_picker(ui: any)
 	if not open then
 		return
 	end
-	local low = string.lower(trim(query))
-	local rows: { any } = {}
-	local group = ""
-	for _, row in m.repos do
-		if #rows < MOST and string.find(string.lower(row.name .. " " .. row.detail), low, 1, true) then
-			local shown = table.clone(row)
-			shown.group = if row.group ~= group then row.group else ""
-			group = row.group
-			table.insert(rows, shown)
-		end
-	end
+	local rows = kit.found(m.repos, query, MOST)
 	ui.attr("q", "placeholder", w.search)
 	kit.list(ui, "p", rows, function(key)
 		part(ui, "plist", key, "", "div")
@@ -314,6 +305,7 @@ local function draw(ui: any, model: any)
 	draw_picker(ui)
 	branches.draw(ui, m, w)
 	ui.classes("head:branch", if branches.open then "cell open" else "cell")
+	merge.draw(ui, m, w)
 	ask.draw(ui, m.ask, w)
 end
 
@@ -561,7 +553,7 @@ local clicks: { [string]: (ui: any) -> () } = {
 		ui.send("card", "compare", "")
 	end,
 	["versus:merge"] = function(ui)
-		ui.send("card", "merge", m.against.branch)
+		merge.show(ui, m.against.branch)
 	end,
 	["side:behind"] = function(ui)
 		ui.send("card", "side", "behind")
@@ -619,7 +611,8 @@ local shortcuts: { [string]: (ui: any, key: string) -> () } = {
 
 return {
 	mount = function(ui: any, model: any)
-		kit.rows, open, query, root, round, moving, held = {}, false, "", "", 0, nil, nil
+		kit.reset()
+		open, query, root, round, moving, held = false, "", "", 0, nil, nil
 		part(ui, "", "scrim", "scrim", "div")
 		part(ui, "scrim", "card", "card", "div")
 		ui.attr("card", "role", "dialog")
@@ -749,6 +742,7 @@ return {
 		button(ui, "empty", "empty:add", "go")
 		track(ui, "room", "side")
 		branches.mount(ui, "room")
+		merge.mount(ui)
 		ask.mount(ui)
 
 		for _, key in { "flist", "clist", "hlist" } do
@@ -766,7 +760,7 @@ return {
 		local key = ev.key
 		local file = kit.row(key, "f") or kit.row(key, "h")
 		local commit, place = kit.row(key, "c"), kit.row(key, "p")
-		if form.event(ui, ev) or ask.event(ui, ev) then
+		if form.event(ui, ev) or ask.event(ui, ev) or merge.event(ui, ev) then
 			return
 		elseif shade.clicked(ev) then
 			ui.send("card", "close", "")

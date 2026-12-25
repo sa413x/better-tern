@@ -1,13 +1,14 @@
 --!strict
 -- The branches and the pull requests under the panel's branch button. The same list also asks for the
--- branch to merge, to compare with or to take a commit to.
+-- branch to compare with or to take a commit to.
 local kit = require("kit")
+local merge = require("merge")
 local part, trim = kit.part, kit.trim
 
 local MOST = 100 -- rows to pick from; more of them are found by typing
 
 local branches = {
-	open = nil :: string?, -- what the branch is picked for: "switch", "merge", "compare" or "cherry"
+	open = nil :: string?, -- what the branch is picked for: "switch", "compare" or "cherry"
 }
 
 local m: any = nil
@@ -16,21 +17,6 @@ local about = "" -- the commit to take to the branch
 local tab = "branches" -- or "requests"
 local query = ""
 
-local function found(rows: { any }): { any }
-	local low = string.lower(trim(query))
-	local shown: { any } = {}
-	local group = ""
-	for _, row in rows do
-		if #shown < MOST and string.find(string.lower(row.name), low, 1, true) then
-			local one = table.clone(row)
-			one.group = if row.group ~= group then row.group else ""
-			group = row.group
-			table.insert(shown, one)
-		end
-	end
-	return shown
-end
-
 local function draw(ui: any)
 	local open = branches.open
 	local requests = open == "switch" and tab == "requests"
@@ -38,9 +24,7 @@ local function draw(ui: any)
 	if not open then
 		return
 	end
-	local titles = { merge = (string.gsub(w.merge_pick, "%%s", function()
-		return m.branch
-	end)), compare = w.compare, cherry = w.cherry }
+	local titles = { compare = w.compare, cherry = w.cherry }
 	ui.text("fold:title", titles[open] or "")
 	ui.classes("fold:title", if titles[open] then "fold-title" else "gone")
 	ui.classes("fold:tabs", if open == "switch" then "tabs" else "gone")
@@ -55,33 +39,15 @@ local function draw(ui: any)
 	local rows: { any } = {}
 	if not requests then
 		for _, row in m.branches or {} do
-			-- The branch one is on is neither merged into itself nor compared with itself.
-			if not row.on or open == "switch" or open == "cherry" then
+			-- The branch one is on isn't compared with itself.
+			if not row.on or open ~= "compare" then
+				row.lit = row.on
 				table.insert(rows, row)
 			end
 		end
 	end
-	kit.list(ui, "b", found(rows), function(key)
-		part(ui, "blist", key, "", "div")
-		part(ui, key, key .. ":group", "group", "div")
-		part(ui, key, key .. ":row", "pick", "div")
-		ui.attr(key .. ":row", "role", "option")
-		part(ui, key .. ":row", key .. ":icon", "glyph")
-		part(ui, key .. ":row", key .. ":name", "name")
-		part(ui, key .. ":row", key .. ":detail", "date")
-		ui.bind(key .. ":row", "click")
-		ui.bind(key .. ":row", "contextmenu")
-	end, function(key, row)
-		ui.text(key .. ":group", row.group)
-		ui.classes(key .. ":group", if row.group ~= "" then "group" else "gone")
-		ui.classes(key .. ":row", if row.on then "pick on" else "pick")
-		ui.attr(key .. ":row", "title", row.name)
-		-- Tern ends a program that puts an icon of its own in the place of a drawn one.
-		ui.svg(key .. ":icon", if row.on then kit.icons.tick else kit.icons.branch)
-		ui.text(key .. ":name", row.name)
-		ui.text(key .. ":detail", row.detail)
-	end)
-	kit.list(ui, "r", if requests then found(m.requests or {}) else {}, function(key)
+	kit.branches(ui, "b", "blist", kit.found(rows, query, MOST))
+	kit.list(ui, "r", if requests then kit.found(m.requests or {}, query, MOST) else {}, function(key)
 		part(ui, "blist", key, "request", "div")
 		ui.attr(key, "role", "option")
 		part(ui, key, key .. ":icon", "glyph")
@@ -105,11 +71,7 @@ local function draw(ui: any)
 	local foot = if requests then m.can_request else open == "switch" and m.can_merge
 	ui.classes("fold:foot", if foot then "fold-foot" else "gone")
 	ui.svg("fold:foot:icon", if requests then kit.icons.request else kit.icons.merge)
-	-- The name of the branch stands out from the words around it.
-	local before, after = string.match(w.merge_pick, "^(.*)%%s(.*)$")
-	ui.text("fold:foot:before", if requests then w.new_request else before)
-	ui.text("fold:foot:branch", if requests then "" else m.branch)
-	ui.text("fold:foot:after", if requests then "" else after)
+	kit.rich(ui, "fold:foot:name", if requests then w.new_request else w.merge_pick)
 end
 
 function branches.mount(ui: any, parent: string)
@@ -132,9 +94,6 @@ function branches.mount(ui: any, parent: string)
 	part(ui, "fold:foot", "fold:go", "wide", "button")
 	part(ui, "fold:go", "fold:foot:icon", "glyph")
 	part(ui, "fold:go", "fold:foot:name", "name")
-	ui.el("fold:foot:before", "fold:foot:name", "span")
-	part(ui, "fold:foot:name", "fold:foot:branch", "strong")
-	ui.el("fold:foot:after", "fold:foot:name", "span")
 	ui.bind("fold:go", "click")
 	ui.shortcut("fold:q", "enter", "fold:first")
 	ui.shortcut("fold", "escape", "fold:leave")
@@ -226,7 +185,8 @@ function branches.event(ui: any, ev: any): boolean
 		if tab == "requests" then
 			ui.send("card", "new_request", "")
 		else
-			branches.show(ui, "merge")
+			branches.close(ui)
+			merge.show(ui, "")
 		end
 	elseif branch and ev.ev == "click" then
 		choose(ui, branch)

@@ -20,6 +20,7 @@ local PANEL = "desk"
 local PAGE = 100 -- commits read at a time
 local MOST_FILES = 300 -- in a list; the rest is only counted
 local MOST_RECENT = 5 -- branches
+local MOST_ASKED = 10 -- files named in a question
 
 local desk = {
 	shown = false,
@@ -44,7 +45,7 @@ type View = {
 	count: number, -- of commits asked for
 	against: Against?,
 	sha: string?,
-	files: { history.File }?, -- of that commit
+	files: history.Files?, -- of that commit
 	paths: { [string]: string }, -- the file picked, by tab
 	path: string?, -- the one whose lines are shown
 	diff: string,
@@ -54,7 +55,11 @@ type View = {
 	recent: { string }, -- names of branches
 	requests: { history.Request }?,
 	requests_note: string?,
+	look: Look?,
 }
+
+-- The branch picked in the merge dialog, and what its merge would bring once that is known.
+type Look = { name: string, ahead: number?, behind: number?, conflicts: number? }
 
 local view: View = nil :: any
 local tab = "changes" -- or "history"
@@ -112,6 +117,7 @@ local function repo_rows(): { any }
 					group = t(if busy then "desk.busy" else "desk.idle"),
 					name = name,
 					detail = where,
+					words = where,
 					title = projects.native(root),
 					on = projects.same(root, view.root),
 					files = if s and s.files > 0 then tern.i18n.number(s.files) else "",
@@ -140,6 +146,8 @@ local function sync(r: repo.Repo?): any
 		label = t("desk.no_remote")
 	elseif r.branch and not r.upstream then
 		kind, label = "push", t("desk.publish")
+	elseif commit.is_rewritten(r) then
+		kind, label, count = "push", t("desk.force_push"), tern.i18n.number(r.ahead) .. " ↑"
 	elseif r.behind > 0 then
 		kind, label, count = "pull", t("dock.pull"), tern.i18n.number(r.behind) .. " ↓"
 	elseif r.ahead > 0 then
@@ -203,26 +211,20 @@ local function commit_model(): any
 	for _, c in listed() or {} do
 		if c.sha == view.sha then
 			local rows: { any } = {}
-			local added, removed = 0, 0
-			for i, file in view.files or {} do
-				added += file.added
-				removed += file.removed
-				if i <= MOST_FILES then
-					local row = form.file(file)
-					row.state, row.runs = file.state, programs.runs(file.path)
-					table.insert(rows, row)
-				end
+			local files = view.files
+			for _, file in if files then files.list else {} do
+				local row = form.file(file)
+				row.state, row.runs = file.state, programs.runs(file.path)
+				table.insert(rows, row)
 			end
-			local all = #(view.files or {})
-			local read = view.files ~= nil
 			return {
 				subject = c.subject, body = c.body, by = c.author, when = since(c.at), id = c.sha,
 				sha = string.sub(c.sha, 1, 8),
-				added = if read then "+" .. tern.i18n.number(added) else "",
-				removed = if read then "−" .. tern.i18n.number(removed) else "",
-				count = if read then t("dock.files", { count = tern.i18n.number(all) }) else "",
+				added = if files then "+" .. tern.i18n.number(files.added) else "",
+				removed = if files then "−" .. tern.i18n.number(files.removed) else "",
+				count = if files then t("dock.files", { count = tern.i18n.number(files.count) }) else "",
 				rows = rows,
-				more = if all > MOST_FILES then `… +{tern.i18n.number(all - MOST_FILES)}` else "",
+				more = if files and files.count > #rows then `… +{tern.i18n.number(files.count - #rows)}` else "",
 			}
 		end
 	end
@@ -260,6 +262,7 @@ local function changes_model(r: repo.Repo?): any
 			end
 		end
 	end
+	local waiting = acts.waiting(r)
 	for _, row in list.rows do
 		row.runs = programs.runs(row.path)
 	end
@@ -271,8 +274,8 @@ local function changes_model(r: repo.Repo?): any
 			then t("dock.conflict_files", { count = r.conflicts })
 			elseif not r.branch then t("dock.detached")
 			else nil,
-		abort = if r.operation then t("desk.abort", { name = r.operation }) else nil,
-		can_discard = r.head ~= nil and not r.operation,
+		abort = if waiting then t("desk.abort", { name = waiting }) else nil,
+		can_discard = r.head ~= nil and not waiting,
 		last = last_model(r),
 	}
 end
@@ -326,6 +329,37 @@ local function branch_rows(r: repo.Repo?): { any }?
 	return rows
 end
 
+-- What the merge dialog says of the branch picked, for each way to bring it in.
+local function look_model(r: repo.Repo?): any
+	local look = view.look
+	if not look or not r then
+		return nil
+	end
+	local args = { name = look.name, branch = r.branch or "HEAD", count = look.behind or 0 }
+	local merge, rebase = { tone = "wait", text = t("desk.merge_check") }, { tone = "wait", text = t("desk.merge_check") }
+	if look.behind == 0 then
+		merge = { tone = "good", text = t("desk.merge_same", args) }
+		rebase = { tone = "good", text = t("desk.rebase_same", args) }
+	elseif look.conflicts then
+		merge = if look.conflicts > 0
+			then { tone = "warn", text = t("desk.merge_conflicts", { name = args.name, branch = args.branch, count = look.conflicts }) }
+			else { tone = "good", text = t("desk.merge_clean", args) }
+		rebase = {
+			tone = "good", text = t("desk.rebase_clean", { name = args.name, branch = args.branch, count = look.ahead }),
+		}
+	end
+	return {
+		name = look.name,
+		ready = look.conflicts ~= nil and look.behind ~= 0,
+		status = { merge = merge, squash = merge, rebase = rebase },
+		ways = {
+			{ id = "merge", label = t("desk.how_merge"), hint = t("desk.how_merge_hint", args) },
+			{ id = "squash", label = t("desk.how_squash"), hint = t("desk.how_squash_hint", args) },
+			{ id = "rebase", label = t("desk.how_rebase"), hint = t("desk.how_rebase_hint", args) },
+		},
+	}
+end
+
 local function request_rows(r: repo.Repo?): { any }
 	local rows: { any } = {}
 	for _, request in view.requests or {} do
@@ -350,7 +384,8 @@ local function words(): any
 		edit = t("desk.open_in", { name = "Visual Studio Code" }), ignore_type = t("desk.ignore_type", { name = "%s" }),
 		tag_push = t("desk.tag_push", { name = "%s" }), tag_delete = t("desk.tag_delete", { name = "%s" }),
 		merge_from = t("desk.merge_title", { name = "%s", branch = branch }),
-		merge_pick = t("desk.merge_pick", { branch = "%s" }),
+		merge_pick = t("desk.merge_pick", { branch = branch }), merge_into = t("desk.merge_into", { branch = branch }),
+		how_merge = t("desk.how_merge"),
 	}
 	for _, name in {
 		"title", "repository", "branch", "changes", "history", "add", "remove", "clean", "no_commits", "empty", "own",
@@ -362,6 +397,13 @@ local function words(): any
 		all[name] = t("desk." .. name)
 	end
 	return all
+end
+
+-- The first of the files a question is about, a line each.
+local function listing(files: { string }): string
+	local more = #files - MOST_ASKED
+	return table.concat(files, "\n", 1, math.min(#files, MOST_ASKED))
+		.. (if more > 0 then `\n… +{tern.i18n.number(more)}` else "")
 end
 
 local function model(): any
@@ -377,7 +419,7 @@ local function model(): any
 		name = projects.base(view.root),
 		branch = if r then r.branch or t("dock.detached") else "",
 		sync = sync(r),
-		locked = not r or r.operation ~= nil or commit.busy[view.root] ~= nil,
+		locked = not r or acts.waiting(r) ~= nil or commit.busy[view.root] ~= nil,
 		web = r ~= nil and repo.web(r) ~= nil,
 		code = programs.code() ~= nil,
 		tab = tab,
@@ -396,12 +438,15 @@ local function model(): any
 		branches = branch_rows(r),
 		requests = request_rows(r),
 		requests_note = view.requests_note,
-		can_merge = r ~= nil and r.branch ~= nil and not r.operation,
+		can_merge = r ~= nil and r.branch ~= nil and not acts.waiting(r),
+		look = look_model(r),
 		can_request = r ~= nil and repo.base(r) ~= nil,
 		ask = if question
 			then {
 				id = questions, title = question.title, text = question.text or "", go = question.go,
 				danger = question.danger == true, fields = question.fields or {}, check = question.check,
+				files = listing(question.files or {}), note = question.note or "",
+				options = question.options or {}, options_label = question.options_label or "",
 			}
 			else nil,
 		nativeLeaves = { diff = { kind = "diff", text = view.diff } },
@@ -429,7 +474,7 @@ local function show_file(path: string?)
 	end
 	local r = here()
 	if tab == "history" then
-		for _, file in at.files or {} do
+		for _, file in if at.files then at.files.list else {} do
 			if file.path == path then
 				history.commit_diff(at.root, at.sha :: string, file, got)
 				return
@@ -450,7 +495,7 @@ end
 -- The file picked before, or the first one when that is gone.
 local function show_picked()
 	local r = here()
-	local files: { any } = if tab == "history" then view.files or {} elseif r then repo.changes(r) else {}
+	local files: { any } = if tab == "history" then (if view.files then view.files.list else {}) elseif r then repo.changes(r) else {}
 	for _, file in files do
 		if file.path == view.paths[tab] then
 			show_file(file.path)
@@ -467,7 +512,7 @@ local function show_commit(sha: string?)
 		show_file(nil)
 		return
 	end
-	history.files(at.root, sha, function(files)
+	history.files(at.root, sha, MOST_FILES, function(files)
 		if view == at and at.sha == sha then
 			at.files = files
 			if tab == "history" then
@@ -526,13 +571,33 @@ local function read_commits()
 	read_against()
 end
 
-local function read_branches()
+local function read_branches(after: (() -> ())?)
 	local at = view
 	history.recent(at.root, function(recent)
 		at.recent = recent
 		history.branches(at.root, function(branches)
 			at.branches = branches
+			if after and view == at then
+				after()
+			end
 			desk.draw()
+		end)
+	end)
+end
+
+-- Finds out what a merge of the branch would bring.
+local function look_at(name: string)
+	local at = view
+	local look: Look = { name = name, ahead = nil, behind = nil, conflicts = nil }
+	at.look = look
+	desk.draw()
+	history.apart(at.root, name, function(ahead, behind)
+		look.ahead, look.behind = ahead, behind
+		history.conflicts(at.root, name, function(conflicts)
+			look.conflicts = conflicts
+			if at.look == look then
+				desk.draw()
+			end
 		end)
 	end)
 end
@@ -554,6 +619,9 @@ function desk.follow()
 		read_commits()
 		if view.branches then
 			read_branches()
+		end
+		if view.look then
+			look_at(view.look.name)
 		end
 	end
 	if tab == "changes" then
@@ -590,6 +658,7 @@ local function pick(root: string, cx: any)
 	view = {
 		root = root, mark = "", commits = nil, own = {}, count = PAGE, against = nil, sha = nil, files = nil, paths = {},
 		path = nil, diff = "", cut = false, asked = 0, branches = nil, recent = {}, requests = nil, requests_note = nil,
+		look = nil,
 	}
 	local d = commit.drafts[root]
 	if d and d.kind == "commit" then
@@ -643,6 +712,18 @@ local function branch_of(name: string): history.Branch?
 	return nil
 end
 
+-- The branch the others start from, here or else on the server.
+local function default_row(): history.Branch?
+	local r = here()
+	local name = r and default_branch(r)
+	for _, b in view.branches or {} do
+		if name and (b.name == name or (b.remote and string.match(b.name, "^[^/]+/(.+)$") == name)) then
+			return b
+		end
+	end
+	return nil
+end
+
 -- What the user does in the panel, by name. Those that need a repository come after `view` is there.
 local on: { [string]: (value: string, cx: any) -> () } = {
 	tab = function(value)
@@ -683,7 +764,7 @@ local on: { [string]: (value: string, cx: any) -> () } = {
 	checkout = acts.checkout,
 	revert = acts.revert,
 	branch_at = function(sha, cx)
-		acts.new_branch("", sha, cx)
+		acts.new_branch("", sha, nil, cx)
 	end,
 	tag = acts.tag,
 	tag_push = acts.push_tag,
@@ -722,7 +803,7 @@ local on: { [string]: (value: string, cx: any) -> () } = {
 		end
 	end,
 	new_branch = function(name, cx)
-		acts.new_branch(name, nil, cx)
+		acts.new_branch(name, nil, default_row(), cx)
 	end,
 	rename = acts.rename,
 	delete = function(name, cx)
@@ -734,7 +815,22 @@ local on: { [string]: (value: string, cx: any) -> () } = {
 	worktree = function(name, cx)
 		acts.worktree(branch_of(name), cx)
 	end,
-	merge = acts.merge,
+	-- Opens the merge dialog on a branch, or on the one the others start from.
+	merging = function(name)
+		view.look = nil
+		read_branches(function()
+			local first = if name ~= "" then branch_of(name) else default_row()
+			if first and not first.current then
+				look_at(first.name)
+			end
+		end)
+	end,
+	look = look_at,
+	merge = function(value, cx)
+		local how, name = string.match(value, "^(%a+)\t(.+)$")
+		view.look = nil
+		acts.merge(name :: string, how :: string, cx)
+	end,
 	abort = function(_, cx)
 		acts.abort(cx)
 	end,
@@ -822,6 +918,9 @@ local on_draft: { [string]: (d: commit.Draft, value: string, cx: any) -> () } = 
 	rewrite = function(d, value)
 		commit.rewrite(d.repo.root, writer.named(value))
 	end,
+	stop = function(d)
+		commit.stop(d.repo.root)
+	end,
 	submit = function(d, _, cx)
 		commit.submit(d.repo.root, cx)
 	end,
@@ -857,7 +956,8 @@ local function event(ev: any, cx: any)
 		if asked and value ~= "" then
 			local values = string.split(value, "\n")
 			local checked = table.remove(values, 1) == "true"
-			asked.answer(values, checked, cx)
+			local picked = table.remove(values, 1) :: string
+			asked.answer(values, checked, cx, picked)
 		end
 	elseif view and on[what] then
 		on[what](value, cx)

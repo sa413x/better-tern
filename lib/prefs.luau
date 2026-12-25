@@ -101,6 +101,7 @@ local function model(): any
 					switch("details"),
 					switch("preview"),
 					switch("push"),
+					{ id = "ask_discard", label = t("settings.ask_discard"), on = settings.get("ask_discard") },
 				},
 			},
 			{ id = "files", title = t("settings.files"), rows = pane },

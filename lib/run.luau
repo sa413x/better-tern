@@ -3,6 +3,8 @@ local t = require("./text")
 
 export type Result = { status: number, stdout: string, stderr: string, timed_out: boolean }
 
+local MOST_SAID = 50000 -- bytes of a failed command's output to look for the reason in
+
 type More = { stdin: string?, env: { [string]: string }? }
 
 -- Runs a program in `cwd`; one that can't be started ends like one that failed.
@@ -20,9 +22,15 @@ local function run(cwd: string, argv: { string }, timeout_ms: number, done: (Res
 	end
 end
 
--- What a program wrote can hold any bytes, and JSON takes only UTF-8.
-local function utf8_only(text: string): string
-	return (string.gsub(text, "[\128-\255]+", function(bytes)
+-- The beginning of what a program wrote, at most `most` bytes, as UTF-8: it can hold anything, and JSON takes
+-- nothing else. It is cut before it is looked through, as a handler that takes too long for that is ended
+-- half way and whoever waits for it waits forever.
+local function utf8_only(text: string, most: number): string
+	local part = string.sub(text, 1, most)
+	if utf8.len(part) then
+		return part
+	end
+	return (string.gsub(part, "[\128-\255]+", function(bytes)
 		return if utf8.len(bytes) then bytes else string.rep("?", #bytes)
 	end))
 end
@@ -41,7 +49,8 @@ local function reason(result: Result): string
 		return t("run.conflict")
 	end
 	local last = ""
-	for line in string.gmatch(text, "[^\r\n]+") do
+	-- A hook can say megabytes before the verdict.
+	for line in string.gmatch(string.sub(text, -MOST_SAID), "[^\r\n]+") do
 		if string.match(line, "^fatal: ") or string.match(line, "^error: ") or string.find(line, "rejected]", 1, true) then
 			return line
 		elseif string.match(line, "%S") and not string.match(line, "^hint:") then

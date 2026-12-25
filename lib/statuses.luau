@@ -50,14 +50,17 @@ local function read(root: string)
 			return
 		end
 		local status: Status = { branch = "", files = 0, ahead = 0, behind = 0 }
-		for line in string.gmatch(result.stdout, "[^\n]+") do
-			if string.sub(line, 1, 1) ~= "#" then
+		-- Patterns that go letter by letter are too slow for the megabytes that thousands of files make.
+		for _, line in string.split(result.stdout, "\n") do
+			if line ~= "" and string.sub(line, 1, 1) ~= "#" then
 				status.files += 1
 			end
 		end
-		local head = string.match(result.stdout, "# branch%.head (%S+)") or ""
+		-- What is said of the branch comes first; a search for what isn't there would go through all the files.
+		local top = string.sub(result.stdout, 1, 1000)
+		local head = string.match(top, "# branch%.head (%S+)") or ""
 		status.branch = if head == "(detached)" then "" else head
-		local ahead, behind = string.match(result.stdout, "# branch%.ab %+(%d+) %-(%d+)")
+		local ahead, behind = string.match(top, "# branch%.ab %+(%d+) %-(%d+)")
 		if ahead then
 			status.ahead, status.behind = tonumber(ahead) :: number, tonumber(behind) :: number
 		end

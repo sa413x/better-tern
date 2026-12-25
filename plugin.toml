@@ -1,7 +1,7 @@
 schema = 1
 id = "better-tern"
 name = "Better Tern"
-version = "1.4.0"
+version = "1.4.1"
 description = "A Git panel like GitHub Desktop, commit messages written by your agent, and tabs sorted by project."
 icon = "folder"
 host = "host.luau"
@@ -28,7 +28,7 @@ styles = ["styles/form.css", "styles/commit.css"]
 
 [ui.desk]
 entry = "ui/desk.luau"
-modules = ["ui/ask.luau", "ui/branches.luau", "ui/form.luau", "ui/kit.luau", "ui/shade.luau"]
+modules = ["ui/ask.luau", "ui/branches.luau", "ui/form.luau", "ui/kit.luau", "ui/merge.luau", "ui/shade.luau"]
 styles = ["styles/form.css", "styles/desk.css"]
 
 [ui.grip]

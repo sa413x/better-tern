@@ -76,8 +76,9 @@ A Git panel like GitHub Desktop, commit messages written by your agent, tidy tab
 - Fetch, pull, push or publish the branch with one button that knows which is due.
 - **A commit:** reset to it, check it out, reorder, revert, cherry-pick to a branch, start a branch or a tag from it,
   push or delete the tag, copy its SHA or tag, view it on GitHub. Drag commits that aren’t pushed yet to reorder them.
-- **A branch:** switch, create, rename, copy the name, check out in a new worktree, delete here and on the server. Merge
-  one into yours, and see beforehand how many files will conflict. Compare one with yours.
+- **A branch:** switch, create from the default or the current one, rename, copy the name, check out in a new worktree,
+  delete here and on the server. Merge one into yours with a merge commit, as a single commit or by a rebase, and see
+  beforehand how many files will conflict. Compare one with yours.
 - **Pull requests:** the open ones, checked out with a click, and a button for a new one.
 - **A file:** discard its changes and undo that, ignore it or all files of its type, copy its full or relative path, show
   it in the file manager, open it in Visual Studio Code or its default program.
@@ -139,6 +140,7 @@ or run the install command with `--force`. Your settings stay either way.
 | Add details below the subject | on |
 | Show the message before committing | on |
 | Push right after a commit | on |
+| Ask before discarding changes | on |
 | Files pane on the right | off |
 | Look for new versions | on |
 

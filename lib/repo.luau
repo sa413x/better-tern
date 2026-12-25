@@ -2,7 +2,8 @@
 -- What git says about the repository of the focused pane.
 local index = require("./index")
 local projects = require("./projects")
-local run = require("./run").run
+local process = require("./run")
+local run = process.run
 
 export type Repo = {
 	root: string, branch: string?, upstream: string?, operation: string?, ahead: number, behind: number,
@@ -50,6 +51,27 @@ local function sum(files: { any }, side: string): (number, number)
 	return added, removed
 end
 
+-- Asks the remote of `root` for news; `quiet` when nobody waits for it. Tern and other programs ask on their
+-- own at any moment, so `FETCH_HEAD`, which all of them add to, is neither written nor read here: with two
+-- answers in it a `git pull` sees two branches to merge.
+function repo.ask(root: string, quiet: boolean, done: (process.Result, any) -> ())
+	local function try(again: boolean)
+		run(root, { "git", "fetch", "-q", "--no-write-fetch-head" }, 600000, function(result, cx)
+			local raced = string.find(result.stderr, "cannot lock ref", 1, true)
+				or string.find(result.stderr, "incorrect old value", 1, true)
+			if result.status ~= 0 and raced and again then
+				-- Another program has just moved the same branch.
+				try(false)
+				return
+			elseif result.status == 0 then
+				fetched[root], heard[root] = tern.now(), tern.now()
+			end
+			done(result, cx)
+		end, if quiet then { env = QUIET } else nil)
+	end
+	try(true)
+end
+
 -- Learns of new commits as often as Tern's own setting for that says.
 local function fetch(root: string, cx: any)
 	local minutes, last = cx.settings:get("git.auto_fetch_minutes"), fetched[root]
@@ -57,20 +79,14 @@ local function fetch(root: string, cx: any)
 		return
 	end
 	fetched[root] = tern.now()
-	run(root, { "git", "fetch", "-q" }, 120000, function(result, cx)
+	repo.ask(root, true, function(result, cx)
 		if result.status == 0 then
-			repo.asked(root)
 			repo.reread(cx)
 		end
-	end, { env = QUIET })
+	end)
 end
 
--- The remote of `root` has just answered.
-function repo.asked(root: string)
-	fetched[root], heard[root] = tern.now(), tern.now()
-end
-
--- How many seconds ago it did; nil when it hasn't since the plugin started.
+-- How many seconds ago the remote answered; nil when it hasn't since the plugin started.
 function repo.age(root: string): number?
 	return if heard[root] then (tern.now() - heard[root]) / 1000 else nil
 end

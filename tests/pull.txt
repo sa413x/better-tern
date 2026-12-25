@@ -1,0 +1,83 @@
+# Pulls while other programs ask the same remote, as Tern does by itself: once without commits of one's own, once
+# with one that goes on top, and once with a conflict, which leaves everything as it was.
+# A scenario's clock stands still while git works, so the shell ticks and gives it real time.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "git clone -q ../remote.git ../other; git -C ../other config user.name o; git -C ../other config user.email o@example.com" done
+run "function far($file, $line, $message) { Add-Content ../other/$file $line; git -C ../other add -A; git -C ../other commit -qm $message; git -C ../other push -q }" done
+run "function busy($n) { cls; 1..$n | % { 1..4 | % { Start-Process git 'fetch -q' -NoNewWindow }; sleep 1; echo tick` $_ } }" done
+run "far one.txt far 'feat: from afar'; git fetch -q" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+expect-node ".gd-dock"
+run "busy 6"
+wait 300
+expect "tick 1"
+wait 300
+plugins run plugin.better-tern.pull
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+expect "tick 4"
+wait 300
+expect "tick 5"
+wait 300
+expect-gone "multiple branches"
+shot pulled
+finished
+run "cls; git log -1 --format=%s | oss"
+expect "feat: from afar"
+run "put two.txt mine; git commit -qam 'feat: mine'; far three.txt far 'feat: afar again'; git fetch -q" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "busy 6"
+wait 300
+expect "tick 1"
+wait 300
+plugins run plugin.better-tern.pull
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+expect "tick 4"
+wait 300
+expect "tick 5"
+wait 300
+finished
+run "cls; git log -2 --format=%s | oss; git rev-list --count '@{u}..HEAD'"
+expect "feat: mine"
+expect "feat: afar again"
+shot on-top
+run "far two.txt theirs 'feat: the same line'; git fetch -q" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "busy 6"
+wait 300
+expect "tick 1"
+wait 300
+plugins run plugin.better-tern.pull
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+shot conflict
+expect "tick 4"
+wait 300
+finished
+run "cls; git log -1 --format=%s | oss; git status | oss; Test-Path .git/rebase-merge"
+expect "feat: mine"
+expect "nothing to commit"
+expect "False"

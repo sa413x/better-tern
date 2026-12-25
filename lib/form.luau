@@ -69,6 +69,7 @@ function form.model(d: commit.Draft): any
 		filled = d.filled,
 		writing = d.writing,
 		status = t("dock.writing", { name = name }),
+		stop = t("desk.cancel"),
 		placeholder = if request then t("dock.pr_title") else t("dock.message", { name = name }),
 		details = t("dock.details"),
 		-- With nothing written yet, the button asks the agent; it says so when a look comes first.

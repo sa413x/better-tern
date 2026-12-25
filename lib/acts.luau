@@ -6,6 +6,7 @@ local index = require("./index")
 local process = require("./run")
 local projects = require("./projects")
 local repo = require("./repo")
+local settings = require("./settings")
 local t = require("./text")
 
 type Repo = repo.Repo
@@ -18,7 +19,11 @@ export type Ask = {
 	danger: boolean?,
 	fields: { { label: string, value: string } }?,
 	check: string?, -- something else to do with it
-	answer: (values: { string }, checked: boolean, cx: any) -> (),
+	files: { string }?, -- what it is about
+	note: string?, -- below them
+	options: { { id: string, label: string, hint: string } }?, -- one of them is picked, at first the first
+	options_label: string?,
+	answer: (values: { string }, checked: boolean, cx: any, picked: string) -> (),
 }
 
 local acts = {
@@ -41,7 +46,7 @@ end
 -- The repository shown, when something can start in it.
 local function free(): Repo?
 	local r = repo.shown
-	return if r and not commit.busy[r.root] and not r.operation then r else nil
+	return if r and not commit.busy[r.root] and not acts.waiting(r) then r else nil
 end
 
 type More = { stdin: string?, env: { [string]: string }? }
@@ -304,23 +309,36 @@ function acts.switch(name: string, remote: boolean, cx: any)
 	end
 end
 
--- A new branch from a commit, or from where the repository is.
-function acts.new_branch(name: string, sha: string?, _cx: any)
+-- A new branch from a commit; without one, from `default`, where the others start, or from where the
+-- repository is, as the user picks.
+function acts.new_branch(name: string, sha: string?, default: any, _cx: any)
 	local r = free()
-	if r then
-		acts.ask({
-			title = t("desk.create_branch"),
-			go = t("desk.create_branch"),
-			fields = { { label = t("desk.name_branch"), value = name } },
-			answer = function(values, _, cx)
-				local args = { "switch", "-c", ref_name(values[1]) }
-				if sha then
-					table.insert(args, sha)
-				end
-				act(r, args, cx)
-			end,
-		})
+	if not r then
+		return
 	end
+	local options = {}
+	if default and r.branch and default.name ~= r.branch then
+		options = {
+			{ id = default.name, label = default.name, hint = t("desk.based_default") },
+			{ id = "", label = r.branch, hint = t("desk.based_current") },
+		}
+	end
+	acts.ask({
+		title = t("desk.branch_title"),
+		go = t("desk.create_branch"),
+		fields = { { label = t("desk.name_branch"), value = name } },
+		options = options,
+		options_label = t("desk.based_on"),
+		answer = function(values, _, cx, picked)
+			local args = { "switch", "-q", "-c", ref_name(values[1]) }
+			local from = sha or if picked ~= "" then picked else nil
+			if from then
+				table.insert(args, "--no-track")
+				table.insert(args, from)
+			end
+			act(r, args, cx)
+		end,
+	})
 end
 
 function acts.rename(name: string, _cx: any)
@@ -444,55 +462,95 @@ function acts.worktree(branch: any, _cx: any)
 	})
 end
 
-function acts.merge(name: string, _cx: any)
+-- Puts the commits of `branch`, the one checked out, on top of `name`.
+local function rebase(r: Repo, name: string, branch: string)
+	local own = name .. "..HEAD"
+	count(r.root, { own }, function(all)
+		count(r.root, { own, "--not", "--remotes" }, function(new, cx)
+			git(r.root, { "rev-parse", "-q", "--verify", "@{upstream}" }, function(upstream, cx)
+				local shared = new < all and upstream.status == 0
+				local function go(cx: any)
+					act(r, { "rebase", "-q", name }, cx, {
+						back = { "rebase", "--abort" },
+						done = function(cx)
+							if shared then
+								commit.rewritten[r.root] = { branch = branch, from = trim(upstream.stdout) }
+							end
+							cx:toast("success", t("desk.rebased", { name = name, branch = branch }))
+						end,
+					})
+				end
+				if not shared then
+					go(cx)
+					return
+				end
+				acts.ask({
+					title = t("desk.rebase_title", { name = name, branch = branch }),
+					text = t("desk.force_text"),
+					go = t("desk.how_rebase"),
+					danger = true,
+					answer = function(_, _, cx)
+						go(cx)
+					end,
+				})
+			end)
+		end)
+	end)
+end
+
+-- Brings the commits of another branch into the one checked out: as a merge, as one commit, or with the
+-- branch's own commits put on top of them.
+function acts.merge(name: string, how: string, _cx: any)
 	local r = free()
 	if not r then
 		return
 	end
-	count(r.root, { "HEAD.." .. name }, function(new, cx)
-		if new == 0 then
-			cx:toast("info", t("desk.merge_none"))
-			return
+	local branch = r.branch or "HEAD"
+	if how == "rebase" then
+		rebase(r, name, branch)
+		return
+	end
+	local function ended(result: Result, cx: any)
+		if result.status == 0 then
+			cx:toast("success", t("desk.merged", { name = name, branch = branch }))
+		elseif string.find(result.stdout, "CONFLICT", 1, true) then
+			-- It waits: the files are for the user or an agent to settle.
+			cx:toast("warning", t("dock.conflicts"))
+		else
+			fail(result, cx)
 		end
-		local probe = { "merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", name }
-		git(r.root, probe, function(result)
-			-- The tree comes first, then the files that conflict.
-			local met = if result.status == 1 then #string.split(trim(result.stdout), "\n") - 1 else 0
-			local text = t("desk.commits", { count = new })
-			acts.ask({
-				title = t("desk.merge_title", { name = name, branch = r.branch or "HEAD" }),
-				text = if met > 0 then `{text}\n{t("dock.conflict_files", { count = met })}` else text,
-				go = t("desk.merge_go"),
-				danger = met > 0,
-				answer = function(_, _, cx)
-					begin(r, cx)
-					git(r.root, { "merge", "--no-edit", name }, function(result, cx)
-						if result.status == 0 then
-							cx:toast("success", t("desk.merged", { name = name, branch = r.branch or "HEAD" }))
-						elseif string.find(result.stdout, "CONFLICT", 1, true) then
-							-- The merge waits: its files are for the user or an agent to settle.
-							cx:toast("warning", t("dock.conflicts"), t("dock.conflict_files", { count = math.max(met, 1) }))
-						else
-							fail(result, cx)
-						end
-						finish(r, cx)
-					end)
-				end,
-			})
+		finish(r, cx)
+	end
+	begin(r, _cx)
+	if how == "squash" then
+		git(r.root, { "merge", "--squash", name }, function(result, cx)
+			if result.status == 0 then
+				git(r.root, { "commit", "-q", "--no-edit" }, ended)
+			else
+				ended(result, cx)
+			end
 		end)
-	end)
+	else
+		git(r.root, { "merge", "--no-edit", name }, ended)
+	end
+end
+
+-- What waits for the user in a repository; a merge into one commit leaves only the files that conflict.
+function acts.waiting(r: Repo): string?
+	return r.operation or if r.conflicts > 0 then "merge" else nil
 end
 
 -- Leaves a merge, a rebase or the like that waits for something.
 function acts.abort(_cx: any)
 	local r = repo.shown
-	if r and r.operation and not commit.busy[r.root] then
+	local what = r and acts.waiting(r)
+	if r and what and not commit.busy[r.root] then
 		acts.ask({
-			title = t("desk.abort", { name = r.operation }),
-			go = t("desk.abort", { name = r.operation }),
+			title = t("desk.abort", { name = what }),
+			go = t("desk.abort", { name = what }),
 			danger = true,
 			answer = function(_, _, cx)
-				act(r, { r.operation :: string, "--abort" }, cx)
+				act(r, if r.operation then { r.operation, "--abort" } else { "reset", "-q", "--merge" }, cx)
 			end,
 		})
 	end
@@ -552,17 +610,19 @@ end
 
 -- Brings files back to the last commit; without `path`, all of them. Git keeps what they held for a while,
 -- so it can be brought back.
-function acts.discard(path: string?, _cx: any)
+function acts.discard(path: string?, cx: any)
 	local r = free()
 	if not r or not r.head then
 		return
 	end
 	local paths: { string } = {}
+	local names: { string } = {}
 	local renamed: { string } = {} -- both names of each
 	local files = 0
 	for _, change: index.Change in repo.changes(r) do
 		if not path or change.path == path then
 			files += 1
+			table.insert(names, change.path)
 			table.insert(paths, change.path)
 			if change.old_path and change.state == "renamed" then
 				table.insert(paths, change.old_path)
@@ -577,35 +637,49 @@ function acts.discard(path: string?, _cx: any)
 	if files == 0 then
 		return
 	end
+	local function discard(cx: any)
+		begin(r, cx)
+		local function stash()
+			last_stash(r.root, function(before)
+				git(r.root, with_paths({ "stash", "push", "-q", "-u" }), function(result, cx)
+					last_stash(r.root, function(now, cx)
+						if result.status ~= 0 or now == before then
+							fail(result, cx)
+							finish(r, cx)
+							return
+						end
+						git(r.root, { "stash", "drop", "-q" }, function(_, cx)
+							acts.discarded[r.root] = { sha = now, count = files, head = r.head :: string }
+							finish(r, cx)
+						end)
+					end)
+				end, from_stdin(paths))
+			end)
+		end
+		if #renamed == 0 then
+			stash()
+			return
+		end
+		-- Git doesn't find the old name of a file whose move is staged.
+		git(r.root, with_paths({ "reset", "-q" }), stash, from_stdin(renamed))
+	end
+	if not settings.get("ask_discard") then
+		discard(cx)
+		return
+	end
 	acts.ask({
-		title = if path then t("desk.discard_one", { name = path }) else t("desk.discard_many", { count = files }),
+		title = t("desk.discard_title"),
+		text = t("desk.discard_ask", { count = files }),
+		files = names,
+		note = t("desk.discard_note"),
 		go = t("desk.discard_go"),
 		danger = true,
-		answer = function(_, _, cx)
-			begin(r, cx)
-			local function stash()
-				last_stash(r.root, function(before)
-					git(r.root, with_paths({ "stash", "push", "-q", "-u" }), function(result, cx)
-						last_stash(r.root, function(now, cx)
-							if result.status ~= 0 or now == before then
-								fail(result, cx)
-								finish(r, cx)
-								return
-							end
-							git(r.root, { "stash", "drop", "-q" }, function(_, cx)
-								acts.discarded[r.root] = { sha = now, count = files, head = r.head :: string }
-								finish(r, cx)
-							end)
-						end)
-					end, from_stdin(paths))
-				end)
+		check = t("desk.discard_never"),
+		answer = function(_, never, cx)
+			if never then
+				settings.set("ask_discard", false)
 			end
-			if #renamed == 0 then
-				stash()
-				return
-			end
-			-- Git doesn't find the old name of a file whose move is staged.
-			git(r.root, with_paths({ "reset", "-q" }), stash, from_stdin(renamed))
+			discard(cx)
 		end,
 	})
 end

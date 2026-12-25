@@ -44,7 +44,15 @@ wait 300
 click ".mi:first-child"
 wait 300
 shot discard
+# The answer at hand is no.
 key Enter
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .card:has(.file[title='one.txt'])"
+click ".plugin-mount[data-ui='desk'] .file[title='one.txt']" right
+wait 300
+click ".mi:first-child"
+wait 300
+click ".plugin-mount[data-ui='desk'] .ask-foot button"
 expect "tick 8"
 wait 300
 expect "tick 9"
@@ -122,7 +130,14 @@ expect "tick 30"
 wait 300
 expect "tick 31"
 wait 300
-key Enter
+expect-node ".plugin-mount[data-ui='desk'] .merge .pick.on[title='side']"
+click ".plugin-mount[data-ui='desk'] .merge-more"
+wait 200
+shot ways
+key Escape
+wait 200
+expect-node ".plugin-mount[data-ui='desk'] .merge .merge-status.good"
+click ".plugin-mount[data-ui='desk'] .merge-both button"
 expect "tick 32"
 wait 300
 expect "tick 33"

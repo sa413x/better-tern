@@ -65,8 +65,10 @@ function form.foot(ui: any, parent: string)
 	ui.el("spin", "status", "span")
 	ui.classes("spin", "spin")
 	ui.el("writing", "status", "span")
+	ui.el("stop", "status", "button")
+	ui.classes("stop", "quiet")
 	ui.el("go", "foot", "button")
-	for _, key in { "by", "again", "go" } do
+	for _, key in { "by", "again", "go", "stop" } do
 		ui.bind(key, "click")
 	end
 end
@@ -78,6 +80,7 @@ function form.draw(ui: any, model: any, anew: boolean?)
 	ui.attr("subject", "placeholder", m.placeholder)
 	ui.attr("body", "placeholder", m.details)
 	ui.text("writing", m.status)
+	ui.text("stop", m.stop)
 	for _, option in m.writers do
 		if option.id == m.by then
 			ui.text("who", option.label)
@@ -108,6 +111,8 @@ function form.event(ui: any, ev: any): boolean
 		ui.menu("by", m.writers, { select = m.by })
 	elseif ev.ev == "click" and ev.key == "again" then
 		ui.send("card", "rewrite", m.by)
+	elseif ev.ev == "click" and ev.key == "stop" then
+		ui.send("card", "stop", "")
 	elseif ev.ev == "click" and ev.key == "go" then
 		ui.send("card", "submit", "")
 	else
