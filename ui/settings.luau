@@ -1,4 +1,6 @@
 --!strict
+local shade = require("shade")
+
 local m: any = nil
 local rows: { [string]: any } = {} -- by id
 
@@ -99,7 +101,7 @@ return {
 			ui.el(section.id, "body", "div")
 			ui.classes(section.id, "rows")
 		end
-		ui.bind("scrim", "click")
+		shade.bind(ui)
 		ui.bind("close", "click")
 		draw(ui, model)
 		ui.layer("scrim", "modal", { trap = "modal", focus = "card" })
@@ -111,9 +113,11 @@ return {
 			if row and ev.value ~= "" then
 				ui.send(row.id, "choose", ev.value)
 			end
+		elseif shade.clicked(ev) then
+			ui.send("card", "close", "")
 		elseif ev.ev ~= "click" then
 			return
-		elseif ev.key == "close" or (ev.key == "scrim" and ev.target == "scrim") then
+		elseif ev.key == "close" then
 			ui.send("card", "close", "")
 		elseif row and row.on ~= nil then
 			ui.send(row.id, "switch", tostring(not row.on))

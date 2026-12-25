@@ -3,7 +3,10 @@
 local process = require("./run")
 local run = process.run
 
-export type Change = { path: string, old_path: string?, staged: boolean, added: number, removed: number }
+export type Change = {
+	path: string, old_path: string?, staged: boolean, added: number, removed: number,
+	state: string, -- "modified", "untracked", …
+}
 
 -- How the index has to change before the commit.
 export type Plan = {
@@ -24,6 +27,7 @@ function index.changes(status: any): { Change }
 				local stat = (if staged then file.staged_stat else file.unstaged_stat) or { 0, 0 }
 				table.insert(list, {
 					path = file.path, old_path = file.old_path, staged = staged, added = stat[1], removed = stat[2],
+					state = if staged then file.staged else file.unstaged,
 				})
 			end
 		end

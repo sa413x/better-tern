@@ -1,0 +1,67 @@
+# The Git panel shows the changes and the commits of a repository, and commits some of the changes.
+# A scenario's clock stands still while git works, so the shell below the panel ticks and gives it real time.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "(gc two.txt) -replace '^5$','five' | sc two.txt; git commit -qam 'fix: spell out five'; put one.txt new; put four.txt four" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; 1..16 | % { sleep 1; echo tick` $_ }"
+wait 300
+click ".gd-dock .git"
+expect "tick 1"
+wait 300
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+expect "tick 4"
+wait 300
+expect "tick 5"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .file.on[title='four.txt']"
+expect-node ".plugin-mount[data-ui='desk'] .diff .sf-dl.add"
+shot changes
+click ".plugin-mount[data-ui='desk'] .tab:nth-child(2)"
+expect "tick 6"
+wait 300
+expect "tick 7"
+wait 300
+expect "tick 8"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .commit.on[title='fix: spell out five']"
+expect-node ".plugin-mount[data-ui='desk'] .files .file.on[title='two.txt']"
+expect-node ".plugin-mount[data-ui='desk'] .diff .sf-dl.del"
+shot history
+click ".plugin-mount[data-ui='desk'] .tab:nth-child(1)"
+click ".plugin-mount[data-ui='desk'] .file[title='four.txt'] .tick"
+expect-node ".plugin-mount[data-ui='desk'] .file[title='four.txt'] .tick[aria-checked='false']"
+click ".plugin-mount[data-ui='desk'] .form input"
+type "feat: from the panel"
+key Enter
+expect "tick 9"
+wait 300
+expect "tick 10"
+wait 300
+expect "tick 11"
+wait 300
+expect "tick 12"
+wait 300
+expect "tick 13"
+wait 300
+expect "tick 14"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pane:not(:has(.file[title='one.txt'])) .file[title='four.txt']"
+shot committed
+key Escape
+wait 500
+expect-node "html:not(:has(.plugin-mount[data-ui='desk']))"
+finished
+run "cls; git log -2 --format=%s origin/trunk | oss; git show --name-only --format= HEAD | oss; git status --porcelain | oss"
+expect "feat: from the panel"
+expect "fix: spell out five"
+expect "one.txt"
+expect "?? four.txt"

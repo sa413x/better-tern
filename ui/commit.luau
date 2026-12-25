@@ -1,34 +1,10 @@
 --!strict
-local function line(size: number, path: string): string
-	return `<svg viewBox="0 0 {size} {size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>`
-end
-local TICK = line(12, "M2.8 6.4 5 8.6l4.2-5")
-local DASH = line(12, "M3 6h6")
-local AGAIN = line(16, "M13 8a5 5 0 1 1-1.6-3.7M13 2.6v2.9h-2.9")
-local MORE = line(16, "M5 6.5 8 9.5 11 6.5")
+local form = require("form")
 
 type File = { path: string, folder: string, name: string, on: boolean, added: string, removed: string }
 
 local m: any = nil
-local text = { subject = "", body = "" }
 local drawn: { File } = {} -- the rows as they are shown
-
-local function draw_buttons(ui: any)
-	local blank = not string.find(text.subject .. text.body, "%S")
-	ui.text("go", if blank then m.write else m.go)
-	ui.classes("go", if m.writing then "go gone" elseif m.empty then "go off" else "go")
-	ui.attr("go", "aria-disabled", tostring(m.empty))
-	ui.classes("status", if m.writing then "status" else "status gone")
-	ui.classes("by", if m.writing or #m.writers < 2 then "gone" else "quiet")
-	-- A text of the user's own is not the agent's to replace.
-	ui.classes("again", if m.writing or m.filled == 0 or blank then "gone" else "quiet")
-end
-
-local function draw_box(ui: any, key: string, state: string)
-	ui.attr(key, "aria-checked", state)
-	ui.classes(key .. ":box", if state == "false" then "box" else "box on")
-	ui.svg(key .. ":box", if state == "mixed" then DASH else TICK)
-end
 
 local function add_row(ui: any, key: string)
 	ui.el(key, "list", "button")
@@ -50,7 +26,7 @@ local function draw_list(ui: any)
 		return
 	end
 	ui.text("all:name", list.title)
-	draw_box(ui, "all", list.all)
+	form.box(ui, "all", list.all)
 	for i, row in rows do
 		local key, old = "f" .. i, drawn[i]
 		if not old then
@@ -72,7 +48,7 @@ local function draw_list(ui: any)
 			ui.text(key .. ":removed", row.removed)
 		end
 		if not old or old.on ~= row.on then
-			draw_box(ui, key, tostring(row.on))
+			form.box(ui, key, tostring(row.on))
 		end
 	end
 	for i = #rows + 1, #drawn do
@@ -86,36 +62,15 @@ local function draw_list(ui: any)
 	ui.classes("rest", if list.more then "rest" else "gone")
 end
 
-local function fill(ui: any)
-	for key, field in text do
-		ui.field(key, m[key])
-		text[key] = m[key]
-	end
-end
-
 local function draw(ui: any, model: any)
-	local new = m == nil or model.filled ~= m.filled
 	m = model
 	ui.text("project", m.project)
 	ui.text("branch", m.branch)
 	ui.text("files", m.files)
-	ui.classes("body", if m.request then "field body tall" else "field body")
 	ui.attr("close", "title", m.close)
-	ui.attr("subject", "placeholder", m.placeholder)
-	ui.attr("body", "placeholder", m.details)
-	ui.text("writing", m.status)
-	for _, option in m.writers do
-		if option.id == m.by then
-			ui.text("who", option.label)
-		end
-	end
-	ui.attr("by", "title", m.ask)
-	ui.text("anew", m.again)
-	if new then
-		fill(ui)
-	end
+	form.draw(ui, m)
+	ui.classes("body", if m.request then "field body tall" else "field body")
 	draw_list(ui)
-	draw_buttons(ui)
 end
 
 return {
@@ -134,44 +89,14 @@ return {
 		ui.el("close", "head", "button")
 		ui.classes("close", "close")
 		ui.icon("close", "x")
-		ui.el("subject", "card", "input")
-		ui.classes("subject", "field")
-		ui.el("body", "card", "textarea")
-		ui.attr("body", "rows", "4")
+		form.fields(ui, "card")
 		ui.el("list", "card", "div")
 		add_row(ui, "all")
 		ui.el("rest", "list", "div")
-		ui.el("foot", "card", "div")
-		ui.classes("foot", "foot")
-		ui.el("by", "foot", "button")
-		ui.attr("by", "aria-haspopup", "menu")
-		ui.el("who", "by", "span")
-		ui.el("more", "by", "span")
-		ui.classes("more", "icon")
-		ui.svg("more", MORE)
-		ui.el("again", "foot", "button")
-		ui.el("round", "again", "span")
-		ui.classes("round", "icon")
-		ui.svg("round", AGAIN)
-		ui.el("anew", "again", "span")
-		ui.el("gap", "foot", "span")
-		ui.classes("gap", "gap")
-		ui.el("status", "foot", "div")
-		ui.el("spin", "status", "span")
-		ui.classes("spin", "spin")
-		ui.el("writing", "status", "span")
-		ui.el("go", "foot", "button")
-		for _, key in { "subject", "body" } do
-			ui.bind(key, "input")
-			ui.shortcut(key, "ctrl+enter", "submit")
-			ui.shortcut(key, "cmd+enter", "submit")
-		end
-		ui.shortcut("subject", "enter", "submit")
+		form.foot(ui, "card")
 		ui.shortcut("card", "escape", "close")
-		for _, key in { "close", "by", "again", "go" } do
-			ui.bind(key, "click")
-		end
-		m, drawn = nil, {}
+		ui.bind("close", "click")
+		drawn = {}
 		draw(ui, model)
 		if model.fresh then
 			ui.layer("card", "popover", { trap = "none", focus = "subject" })
@@ -179,26 +104,14 @@ return {
 	end,
 	update = draw,
 	event = function(ui: any, ev: any)
-		if ev.ev == "input" then
-			text[ev.key] = ev.value
-			ui.send("card", ev.key, ev.value)
-			draw_buttons(ui)
+		if form.event(ui, ev) then
+			return
 		elseif ev.ev == "shortcut" then
 			ui.send("card", ev.value, "")
-		elseif ev.ev == "menu" then
-			if ev.value ~= "" then
-				ui.send("card", "rewrite", ev.value)
-			end
 		elseif ev.ev ~= "click" then
 			return
-		elseif ev.key == "by" then
-			ui.menu("by", m.writers, { select = m.by })
-		elseif ev.key == "again" then
-			ui.send("card", "rewrite", m.by)
 		elseif ev.key == "all" then
 			ui.send("card", if m.list.all == "true" then "untick" else "tick", "")
-		elseif ev.key == "go" then
-			ui.send("card", "submit", "")
 		elseif ev.key == "close" then
 			ui.send("card", "close", "")
 		else

@@ -1,7 +1,9 @@
 --!strict
--- The changed lines and the commit button at the window's top right, the button's menu, and the card
--- below it where a message is written.
+-- The Git tab's button, the changed lines and the commit button at the window's top right, the latter's
+-- menu, and the card below it where a message is written.
 local commit = require("./commit")
+local desk = require("./desk")
+local form = require("./form")
 local projects = require("./projects")
 local repo = require("./repo")
 local settings = require("./settings")
@@ -16,15 +18,10 @@ local dock = {
 	settings = (nil :: any) :: (cx: any) -> (), -- opens the settings; the window's part
 }
 
-local dock_on = false
+local at_work = false -- whether the button has something to do
 local card_on: commit.Draft? = nil
 -- Its mount. Every card gets one of its own: put in the place of another, it would show the text typed there.
 local card, cards = "", 0
-
--- What the button does with changes.
-function dock.action(): string
-	return t(if settings.get("push") then "dock.commit_push" else "dock.commit")
-end
 
 -- What the button does now. A pull request is never it.
 local function leading(r: repo.Repo): string
@@ -100,18 +97,17 @@ local function choose(id: string, cx: any)
 	end
 end
 
-local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
-	local running = r and commit.busy[r.root]
+-- The part beside the Git tab's button; nil without anything to do.
+local function work_model(r: repo.Repo, draft: commit.Draft?): any
+	local running = commit.busy[r.root]
 	if not running and draft and draft.writing then
 		running = { key = "dock.writing", args = { name = draft.by.name } }
 	end
-	local what = r and leading(r) or ""
-	if not r or (what == "" and not running and not draft) then
-		dock_on = false
-		tern.ui.unmount(DOCK)
-		return
+	local what = leading(r)
+	if what == "" and not running and not draft then
+		return nil
 	end
-	local model = {
+	return {
 		added = "+" .. tern.i18n.number(r.added),
 		removed = "−" .. tern.i18n.number(r.removed),
 		dirty = r.files > 0,
@@ -123,7 +119,7 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 			elseif what == "pull" then pull_label(r)
 			elseif what == "push" then push_label(r)
 			elseif what == "" then t("dock.pr")
-			else dock.action(),
+			else form.action(settings.get("push")),
 		-- The other labels bring an arrow with their count.
 		arrow = what == "commit",
 		busy = running ~= nil,
@@ -131,7 +127,11 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 		more = t("dock.more"),
 		menu = menu(r),
 	}
-	dock_on = true
+end
+
+local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
+	local model = { git = t("desk.command"), work = r and work_model(r, draft) }
+	at_work = model.work ~= nil
 	-- Whether it is mounted is Tern's to say: a handler cut off for running too long may never have got there.
 	if pcall(tern.ui.update, DOCK, model) then
 		return
@@ -141,7 +141,9 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 		slot = "overlay.panel",
 		model = model,
 		event = function(ev, cx)
-			if ev.ev == "changes" then
+			if ev.ev == "git" then
+				desk.open(cx)
+			elseif ev.ev == "changes" then
 				cx:command("review_changes")
 			elseif ev.ev == "press" then
 				press(cx)
@@ -152,68 +154,19 @@ local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
 	})
 end
 
--- The files to choose from, and how many of how many are in.
-local function file_list(d: commit.Draft): (any, string)
-	local r = d.repo
-	if not commit.can_pick(d) then
-		return nil, if d.kind == "pr" then "" else t("dock.files", { count = r.files })
-	end
-	local rows: { any } = {}
-	local all, picked = 0, 0
-	for _, change in repo.changes(r) do
-		local on = commit.picked(d, change)
-		all += 1
-		picked += if on then 1 else 0
-		if all <= MOST_FILES then
-			local folder, name = string.match(change.path, "^(.*/)([^/]+/?)$")
-			table.insert(rows, {
-				path = change.path,
-				folder = folder or "",
-				name = name or change.path,
-				on = on,
-				added = if change.added > 0 then "+" .. tern.i18n.number(change.added) else "",
-				removed = if change.removed > 0 then "−" .. tern.i18n.number(change.removed) else "",
-			})
-		end
-	end
-	local count = tern.i18n.number(all)
-	return {
-		rows = rows,
-		title = t("dock.all_files"),
-		all = if picked == all then "true" elseif picked == 0 then "false" else "mixed",
-		more = if all > MOST_FILES then `… +{tern.i18n.number(all - MOST_FILES)}` else nil,
-	}, t("dock.files", { count = if picked == all then count else `{tern.i18n.number(picked)}/{count}` })
-end
-
 local function card_model(d: commit.Draft): any
-	local r, name = d.repo, d.by.name
-	local request = d.kind == "pr"
-	local list, files = file_list(d)
-	local go = t(if request then "dock.pr" elseif d.push then "dock.commit_push" else "dock.commit")
-	return {
-		project = projects.base(r.root),
-		branch = r.branch :: string .. (if d.base then ` → {d.base}` else ""),
-		request = request,
-		files = files,
-		list = list,
-		empty = not commit.has_files(d),
-		by = d.by.id,
-		writers = writer.options(d.by.id),
-		ask = t("dock.write", { name = name }),
-		again = t("dock.again"),
-		subject = d.subject,
-		body = d.body,
-		filled = d.filled,
-		fresh = d.fresh,
-		writing = d.writing,
-		status = t("dock.writing", { name = name }),
-		placeholder = if request then t("dock.pr_title") else t("dock.message", { name = name }),
-		details = t("dock.details"),
-		close = t("add.close"),
-		-- With nothing written yet, the button asks the agent; it says so when a look comes first.
-		write = if request or settings.get("preview") then t("dock.write", { name = name }) else go,
-		go = go,
-	}
+	local r = d.repo
+	local model = form.model(d)
+	model.project = projects.base(r.root)
+	model.branch = r.branch :: string .. (if d.base then ` → {d.base}` else "")
+	model.request = d.kind == "pr"
+	model.list = if commit.can_pick(d) then form.files(d, MOST_FILES) else nil
+	model.files = if model.request
+		then ""
+		else t("dock.files", { count = if model.list then model.list.count else tern.i18n.number(r.files) })
+	model.fresh = d.fresh
+	model.close = t("add.close")
+	return model
 end
 
 local function draw_card(draft: commit.Draft?)
@@ -258,11 +211,11 @@ function dock.draw()
 		draft.repo = r -- its files as git last told them
 	end
 	draw_dock(r, draft)
-	draw_card(draft)
+	draw_card(if draft and not draft.quiet and not desk.shown then draft else nil)
 end
 
 function dock.is_shown(): boolean
-	return dock_on
+	return at_work
 end
 
 return dock

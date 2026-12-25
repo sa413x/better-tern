@@ -32,6 +32,10 @@ local function key(path: string): string
 	return if WINDOWS then string.lower(path) else path
 end
 
+function projects.same(a: string, b: string): boolean
+	return key(a) == key(b)
+end
+
 local HOME = projects.normal(tern.getenv("USERPROFILE") or tern.getenv("HOME") or "")
 
 function projects.all(): { Project }
@@ -65,6 +69,30 @@ local function repository(path: string): string?
 	local ok, link = pcall(tern.fs.read, found .. "/.git", 4096)
 	local main = ok and string.match(projects.normal(link), "^gitdir: (.+)/%.git/worktrees/")
 	return main or found
+end
+
+-- The innermost repository holding `path`, which may have `..` in it: the one a commit there goes to.
+function projects.nearest(path: string): string?
+	local clean = projects.normal(path)
+	local parts: { string } = {}
+	for part in string.gmatch(clean, "[^/]+") do
+		if part == ".." then
+			table.remove(parts)
+		elseif part ~= "." then
+			table.insert(parts, part)
+		end
+	end
+	if WINDOWS and parts[1] then
+		parts[1] = string.gsub(parts[1], "^%l:$", string.upper)
+	end
+	local at: string? = projects.normal((string.match(clean, "^/*") :: string) .. table.concat(parts, "/"))
+	while at do
+		if key(at) ~= key(HOME) and tern.fs.exists(at .. "/.git") then
+			return at
+		end
+		at = projects.parent(at)
+	end
+	return nil
 end
 
 -- The root of the project `cwd` lies in: its repository, or a folder opened by hand if that is nearer.

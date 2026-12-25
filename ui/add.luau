@@ -1,5 +1,7 @@
 --!strict
 -- Filters and steps through the rows itself; what a choice does is the window's part.
+local shade = require("shade")
+
 local MOST = 200
 
 local m: any = nil
@@ -178,7 +180,7 @@ return {
 		hint(ui, "bk", { "Backspace" })
 		hint(ui, "esc", { "Esc" })
 		ui.el("agents", "foot", "div")
-		ui.bind("scrim", "click")
+		shade.bind(ui)
 		ui.bind("back", "click")
 		ui.bind("gear", "click")
 		ui.bind("q", "input")
@@ -210,7 +212,9 @@ return {
 		agents(ui)
 	end,
 	event = function(ui: any, ev: any)
-		if ev.ev == "input" then
+		if shade.clicked(ev) then
+			ui.send("card", "close", "")
+		elseif ev.ev == "input" then
 			query = ev.value
 			list(ui)
 		elseif ev.ev == "shortcut" then
@@ -236,8 +240,6 @@ return {
 				ui.send("card", "back", "")
 			elseif ev.key == "gear" then
 				ui.send("card", "settings", "")
-			elseif ev.key == "scrim" and ev.target == "scrim" then
-				ui.send("card", "close", "")
 			end
 		end
 	end,

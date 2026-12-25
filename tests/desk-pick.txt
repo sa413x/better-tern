@@ -1,0 +1,126 @@
+# The Git panel makes and changes branches, takes a commit back, and has repositories added and taken off.
+# A scenario's clock stands still while git works, so the shell below the panel ticks and gives it real time.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt new; git commit -qam 'feat: too early'; git clone -q ../remote.git ../other" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; 1..37 | % { sleep 1; echo tick` $_ }"
+wait 300
+click ".gd-dock .git"
+expect "tick 1"
+wait 300
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+expect "tick 4"
+wait 300
+expect "tick 5"
+wait 300
+click ".plugin-mount[data-ui='desk'] .last button"
+expect "tick 6"
+wait 300
+expect "tick 7"
+wait 300
+expect "tick 8"
+wait 300
+expect "tick 9"
+wait 300
+expect "tick 10"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .file.on[title='one.txt']"
+shot undone
+click ".plugin-mount[data-ui='desk'] .cell:nth-child(2)"
+expect "tick 11"
+wait 300
+expect "tick 12"
+wait 300
+type "topic"
+wait 300
+shot branches
+key Enter
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .ask .field"
+key Enter
+expect "tick 13"
+wait 300
+expect "tick 14"
+wait 300
+expect "tick 15"
+wait 300
+expect "tick 16"
+wait 300
+expect "tick 17"
+wait 300
+shot topic
+click ".plugin-mount[data-ui='desk'] .cell:nth-child(2)"
+expect "tick 18"
+wait 300
+expect "tick 19"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pick.on[title='topic']"
+click ".plugin-mount[data-ui='desk'] .pick[title='trunk']"
+expect "tick 20"
+wait 300
+expect "tick 21"
+wait 300
+expect "tick 22"
+wait 300
+expect "tick 23"
+wait 300
+click ".plugin-mount[data-ui='desk'] .cell:nth-child(2)"
+expect "tick 24"
+wait 300
+expect "tick 25"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pick.on[title='trunk']"
+click ".plugin-mount[data-ui='desk'] .pick[title='topic']"
+expect "tick 26"
+wait 300
+expect "tick 27"
+wait 300
+expect "tick 28"
+wait 300
+expect "tick 29"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .cell[title='topic']"
+click ".plugin-mount[data-ui='desk'] .cell"
+wait 300
+click ".plugin-mount[data-ui='desk'] .picker .make"
+expect-node ".plugin-mount[data-ui='add'] .card input"
+type "other"
+key Enter
+expect "tick 30"
+wait 300
+expect "tick 31"
+wait 300
+expect "tick 32"
+wait 300
+expect "tick 33"
+wait 300
+expect "tick 34"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .cell[title='other']"
+click ".plugin-mount[data-ui='desk'] .cell"
+wait 300
+shot repos
+click ".plugin-mount[data-ui='desk'] .pick[title$='other']" right
+wait 300
+click ".mi:first-child"
+expect-node ".plugin-mount[data-ui='desk'] .picker:not(:has(.pick[title$='other']))"
+key Escape
+wait 500
+expect-node ".plugin-mount[data-ui='desk'] .card:not(:has(.picker))"
+key Escape
+wait 500
+expect-node "html:not(:has(.plugin-mount[data-ui='desk']))"
+finished
+run "cls; git branch --show-current | oss; git log --format=%s | oss"
+expect "topic"
+expect "feat: start"
+expect-gone "too early"

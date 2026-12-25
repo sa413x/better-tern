@@ -16,7 +16,7 @@ local agent = "omp"
 local opened = false
 local level = "root"
 local browsing: string? = nil -- the folder listed; nil lists the drives
-local place_for: string? = nil -- the level a new place was asked from, or "settings"
+local place_for: string? = nil -- the level a new place was asked from, "settings", or "desk" for a repository
 local note: string? = nil
 local repos: { any }? = nil
 local cloning: { [string]: string } = {} -- by target folder: its name
@@ -32,6 +32,7 @@ end
 
 local add = {
 	settings = (nil :: any) :: (cx: any) -> (), -- opens the settings; the window's part
+	chosen = (nil :: any) :: (root: string, cx: any) -> (), -- takes the repository asked for; the window's part
 }
 
 local function plus_model(): any
@@ -119,8 +120,10 @@ end
 
 local function model(): any
 	local offered = {}
+	-- A folder for the settings or the Git tab opens in no agent.
+	local opens = level ~= "browse" or (place_for ~= "settings" and place_for ~= "desk")
 	for _, a in agents.all do
-		if agents.installed[a.id] then
+		if opens and agents.installed[a.id] then
 			table.insert(offered, { id = a.id, icon = a.icon, title = t("add.open_in", { name = a.name }) })
 		end
 	end
@@ -147,7 +150,8 @@ local function model(): any
 		m.placeholder, m.rows = t("add.github_hint"), github_rows()
 		m.action = { label = t("add.clone", { name = "%s" }), icon = "download", needs = "^[%w_.-]+/[%w_.-]+$" }
 	else
-		m.placeholder, m.rows = t(if place_for then "add.place_hint" else "add.folder_hint"), browse_rows()
+		local place = place_for and place_for ~= "desk"
+		m.placeholder, m.rows = t(if place then "add.place_hint" else "add.folder_hint"), browse_rows()
 	end
 	m.note = note
 	return m
@@ -301,6 +305,8 @@ local function return_to(asked: string, cx: any)
 	if asked == "settings" then
 		close()
 		add.settings(cx)
+	elseif asked == "desk" then
+		close()
 	else
 		go(asked)
 	end
@@ -315,7 +321,11 @@ local function pick(id: string, cx: any)
 		clone_github(rest)
 	elseif kind == "d" then
 		browsing = projects.normal(rest)
-		if not place_for and tern.fs.exists(browsing .. "/.git") then
+		local repository = tern.fs.exists(browsing .. "/.git")
+		if repository and place_for == "desk" then
+			close()
+			add.chosen(browsing :: string, cx)
+		elseif repository and not place_for then
 			close()
 			open_project(cx, browsing :: string, agent)
 		else
@@ -325,7 +335,15 @@ local function pick(id: string, cx: any)
 		browsing = projects.parent(browsing :: string)
 		go("browse")
 	elseif id == "here" then
-		if place_for then
+		if place_for == "desk" then
+			local root = projects.nearest(browsing :: string)
+			if root then
+				close()
+				add.chosen(root, cx)
+			else
+				fail(t("desk.none_here"))
+			end
+		elseif place_for then
 			projects.set_place(browsing :: string)
 			return_to(place_for, cx)
 		else
@@ -409,11 +427,20 @@ function add.open(_cx: any)
 	open()
 end
 
+local function choose(for_level: string)
+	close()
+	level, browsing, place_for = "browse", projects.place(), for_level
+	open()
+end
+
 -- Asks for the folder new projects go to, then opens the settings again.
 function add.choose_place()
-	close()
-	level, browsing, place_for = "browse", projects.place(), "settings"
-	open()
+	choose("settings")
+end
+
+-- Asks for a repository on disk.
+function add.choose_repository()
+	choose("desk")
 end
 
 function add.show_plus()

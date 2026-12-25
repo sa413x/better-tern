@@ -1,0 +1,155 @@
+# The menus of the Git panel: files ignored and discarded, commits moved and tagged, a branch compared and merged.
+# A scenario's clock stands still while git works, so the shell below the panel ticks and gives it real time.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "git switch -q -c side; put side.txt s; git add -A; git commit -qm 'feat: on the side'; git switch -q trunk" done
+run "foreach ($n in 'alpha','beta','gamma') { put \"$n.txt\" $n; git add -A; git commit -qm \"feat: $n\" }; put one.txt new; put data.bin x" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; 1..40 | % { sleep 1; echo tick` $_ }"
+wait 300
+click ".gd-dock .git"
+expect "tick 1"
+wait 300
+expect "tick 2"
+wait 300
+expect "tick 3"
+wait 300
+expect "tick 4"
+wait 300
+# Letting go of the button outside after a press in a field is no click beside the panel.
+down 300 640
+move 200 640
+move 10 640
+up 10 640
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .card"
+click ".plugin-mount[data-ui='desk'] .file[title='data.bin']" right
+wait 300
+shot file-menu
+click ".mi:nth-child(4)"
+expect "tick 5"
+wait 300
+expect "tick 6"
+wait 300
+expect "tick 7"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pane:not(:has(.file[title='data.bin'])) .file[title='.gitignore']"
+click ".plugin-mount[data-ui='desk'] .file[title='one.txt']" right
+wait 300
+click ".mi:first-child"
+wait 300
+shot discard
+key Enter
+expect "tick 8"
+wait 300
+expect "tick 9"
+wait 300
+expect "tick 10"
+wait 300
+expect "tick 11"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pane:not(:has(.file[title='one.txt'])) .file[title='.gitignore']"
+shot discarded
+click ".plugin-mount[data-ui='desk'] .last button"
+expect "tick 12"
+wait 300
+expect "tick 13"
+wait 300
+expect "tick 14"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .file[title='one.txt']"
+click ".plugin-mount[data-ui='desk'] .tab:nth-child(2)"
+expect "tick 15"
+wait 300
+expect "tick 16"
+wait 300
+down 200 190
+move 200 200
+move 200 230
+move 200 262
+up 200 262
+expect "tick 17"
+wait 300
+expect "tick 18"
+wait 300
+expect "tick 19"
+wait 300
+expect "tick 20"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .commit:nth-child(2)[title='feat: gamma']"
+click ".plugin-mount[data-ui='desk'] .commit:nth-child(1)" right
+wait 300
+shot commit-menu
+click ".mi:nth-child(7)"
+wait 300
+type "v1"
+key Enter
+expect "tick 21"
+wait 300
+expect "tick 22"
+wait 300
+expect "tick 23"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .commit:nth-child(1) .chip[title='v1']"
+# The list with the current branch in it, then the one without: the rows change what they show.
+click ".plugin-mount[data-ui='desk'] .cell:nth-child(2)"
+expect "tick 24"
+wait 300
+expect "tick 25"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .pick.on[title='trunk']"
+key Escape
+wait 300
+click ".plugin-mount[data-ui='desk'] .versus .folder"
+expect "tick 26"
+wait 300
+expect "tick 27"
+wait 300
+click ".plugin-mount[data-ui='desk'] .pick[title='side']"
+expect "tick 28"
+wait 300
+expect "tick 29"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .commit:nth-child(1)[title='feat: on the side']"
+shot compare
+click ".plugin-mount[data-ui='desk'] .versus ~ .fold-foot button"
+expect "tick 30"
+wait 300
+expect "tick 31"
+wait 300
+key Enter
+expect "tick 32"
+wait 300
+expect "tick 33"
+wait 300
+expect "tick 34"
+wait 300
+expect "tick 35"
+wait 300
+expect-node ".plugin-mount[data-ui='desk'] .tab.on"
+click ".plugin-mount[data-ui='desk'] .cell:nth-child(2)"
+expect "tick 36"
+wait 300
+expect "tick 37"
+wait 300
+shot branches
+key Escape
+wait 200
+key Escape
+wait 500
+expect-node "html:not(:has(.plugin-mount[data-ui='desk']))"
+finished
+run "cls; git log --first-parent --format=%s | oss; git status --porcelain | oss; git stash list | measure | % Count"
+wait 500
+expect "Merge branch 'side'"
+expect "feat: beta"
+expect "feat: gamma"
+expect "feat: alpha"
+expect "M one.txt"
+expect "?? .gitignore"
+shot shell

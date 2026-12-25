@@ -24,10 +24,12 @@ export type Draft = {
 	base: string?, -- the branch a pull request goes to; on a commit's draft, one follows the push
 	ticks: { [string]: boolean }, -- by path: whether the user wants the file in the commit
 	rest: boolean?, -- the same for all other files, once the user said so
+	quiet: boolean?, -- written in the Git panel, so it has no card
 }
 
 local commit = {
 	drafts = {} :: { [string]: Draft }, -- by repository root
+	rounds = {} :: { [string]: number }, -- by root: grows when a draft goes to git or comes back from it
 	busy = {} :: { [string]: { key: string, args: any } }, -- by root: the message saying what runs there
 	changed = (nil :: any) :: () -> (), -- the window's part
 }
@@ -39,8 +41,19 @@ end
 local function draft(kind: string, r: Repo, by: writer.Writer, base: string?): Draft
 	return {
 		kind = kind, repo = r, by = by, subject = "", body = "", writing = false, filled = 0, fresh = false,
-		push = false, base = base, ticks = {}, rest = nil,
+		push = settings.get("push"), base = base, ticks = {}, rest = nil, quiet = nil,
 	}
+end
+
+function commit.is_blank(d: Draft): boolean
+	return trim(d.subject .. d.body) == ""
+end
+
+-- A draft for the Git panel; it counts once it is among the drafts.
+function commit.quiet(r: Repo, by: writer.Writer): Draft
+	local d = draft("commit", r, by, nil)
+	d.quiet = true
+	return d
 end
 
 -- In the middle of a merge the files left out would be lost from it, so there is no choice.
@@ -81,7 +94,7 @@ local function plan_now(d: Draft, status: any): index.Plan
 end
 
 -- `key` names the message for what starts in `root`; nil when it is over.
-local function settle(root: string, key: string?, cx: any, args: any)
+function commit.settle(root: string, key: string?, cx: any, args: any)
 	commit.busy[root] = (if key then { key = key, args = args } else nil) :: any
 	commit.changed()
 	if not key then
@@ -92,22 +105,22 @@ end
 local function done(r: Repo, title: string)
 	run(r.root, { "git", "log", "-1", "--format=%h %s" }, 10000, function(last, cx)
 		cx:toast("success", t(title, { branch = r.branch :: string }), trim(last.stdout))
-		settle(r.root, nil, cx)
+		commit.settle(r.root, nil, cx)
 	end)
 end
 
 local open_request: (r: Repo, base: string, by: writer.Writer, cx: any) -> ()
 
 local function push(r: Repo, committed: boolean, cx: any, after: ((cx: any) -> ())?)
-	settle(r.root, "dock.pushing", cx)
+	commit.settle(r.root, "dock.pushing", cx)
 	local argv = if r.upstream then { "git", "push" } else { "git", "push", "-u", "origin", "HEAD" }
 	run(r.root, argv, 600000, function(pushed, cx)
 		if pushed.status ~= 0 then
 			cx:toast("error", t(if committed then "dock.kept" else "dock.push_failed"), reason(pushed))
 			repo.ask_again(r.root)
-			settle(r.root, nil, cx)
+			commit.settle(r.root, nil, cx)
 		elseif after then
-			settle(r.root, nil, cx)
+			commit.settle(r.root, nil, cx)
 			after(cx)
 		else
 			done(r, "dock.pushed")
@@ -116,7 +129,7 @@ local function push(r: Repo, committed: boolean, cx: any, after: ((cx: any) -> (
 end
 
 local function pull(r: Repo, cx: any)
-	settle(r.root, "dock.pulling", cx)
+	commit.settle(r.root, "dock.pulling", cx)
 	-- Commits of one's own go on top of the new ones.
 	local rebase = r.ahead > 0
 	run(r.root, { "git", "pull", if rebase then "--rebase" else "--ff-only" }, 600000, function(pulled, cx)
@@ -128,10 +141,10 @@ local function pull(r: Repo, cx: any)
 		if rebase then
 			-- Out of a rebase that met a conflict; without one this does nothing.
 			run(r.root, { "git", "rebase", "--abort" }, 60000, function(_, cx)
-				settle(r.root, nil, cx)
+				commit.settle(r.root, nil, cx)
 			end)
 		else
-			settle(r.root, nil, cx)
+			commit.settle(r.root, nil, cx)
 		end
 	end)
 end
@@ -139,20 +152,24 @@ end
 local function land(d: Draft, cx: any)
 	local r = d.repo
 	local message = d.subject .. (if d.body ~= "" then "\n\n" .. d.body else "")
-	commit.drafts[r.root] = nil
-	settle(r.root, "dock.committing", cx)
+	local function hold(kept: Draft?)
+		commit.drafts[r.root] = kept :: any
+		commit.rounds[r.root] = (commit.rounds[r.root] or 0) + 1
+	end
+	hold(nil)
+	commit.settle(r.root, "dock.committing", cx)
 	local before: string? = nil -- the index as a tree, once it is about to change
 	local function fail(why: string, cx: any)
 		cx:toast("error", t("dock.commit_failed"), why)
 		d.fresh = false
-		commit.drafts[r.root] = d
+		hold(d)
 		if before then
 			-- Unlike a reset, this keeps a merge under way.
 			run(r.root, { "git", "read-tree", "-m", before }, 60000, function(_, cx)
-				settle(r.root, nil, cx)
+				commit.settle(r.root, nil, cx)
 			end)
 		else
-			settle(r.root, nil, cx)
+			commit.settle(r.root, nil, cx)
 		end
 	end
 	local function write()
@@ -203,7 +220,7 @@ end
 local function create_request(d: Draft, cx: any)
 	local r = d.repo
 	commit.drafts[r.root] = nil
-	settle(r.root, "dock.pr_opening", cx)
+	commit.settle(r.root, "dock.pr_opening", cx)
 	local argv = {
 		"gh", "pr", "create", "--base", d.base :: string, "--head", r.branch :: string,
 		"--title", d.subject, "--body-file", "-",
@@ -220,7 +237,7 @@ local function create_request(d: Draft, cx: any)
 			d.fresh = false
 			commit.drafts[r.root] = d
 		end
-		settle(r.root, nil, cx)
+		commit.settle(r.root, nil, cx)
 	end, { stdin = d.body })
 end
 
@@ -256,10 +273,10 @@ local function fill(d: Draft)
 end
 
 function open_request(r: Repo, base: string, by: writer.Writer, cx: any)
-	settle(r.root, "dock.pr_opening", cx)
+	commit.settle(r.root, "dock.pr_opening", cx)
 	run(r.root, { "gh", "pr", "view", r.branch :: string, "--json", "url,state" }, 30000, function(found, cx)
 		local ok, there = pcall(tern.json.decode, found.stdout)
-		settle(r.root, nil, cx)
+		commit.settle(r.root, nil, cx)
 		if found.status == 0 and ok and there.state == "OPEN" then
 			cx:toast("info", t("dock.pr_exists"), there.url)
 			cx:open(there.url)
@@ -289,13 +306,15 @@ end
 -- Asks for the message; a second time, closes the card.
 function commit.start(cx: any, with_push: boolean, base: string?)
 	local r = ready(cx)
+	local old = r and commit.drafts[r.root]
 	if not r then
 		return
-	elseif commit.drafts[r.root] then
+	elseif old and not old.quiet then
 		commit.close(r.root)
 		return
 	end
-	local d = draft("commit", r, writer.of(cx), base)
+	local d = old or draft("commit", r, writer.of(cx), nil)
+	d.base, d.quiet = base, nil
 	d.fresh, d.push = true, with_push
 	commit.drafts[r.root] = d
 	commit.changed()
@@ -308,10 +327,10 @@ function commit.undo(cx: any)
 		return
 	end
 	local root = r.root
-	settle(root, "dock.undo", cx)
+	commit.settle(root, "dock.undo", cx)
 	local function fail(why: string, cx: any)
 		cx:toast("error", t("dock.undo_failed"), why)
-		settle(root, nil, cx)
+		commit.settle(root, nil, cx)
 	end
 	run(root, { "git", "log", "-1", "--format=%P%n%B" }, 10000, function(last, cx)
 		local parents, message = string.match(last.stdout, "^([^\n]*)\n(.*)$")
@@ -337,22 +356,39 @@ function commit.undo(cx: any)
 				end
 				local subject, body = string.match(trim(message :: string), "^([^\r\n]*)[\r\n]*(.*)$")
 				cx:toast("success", t("dock.undone"), subject)
-				if not commit.drafts[root] then
-					local d = draft("commit", r, writer.of(cx), nil)
-					d.subject, d.body, d.filled = subject :: string, body :: string, 1
-					d.fresh, d.push = true, settings.get("push")
+				local old = commit.drafts[root]
+				if not old or commit.is_blank(old) then
+					local d = old or draft("commit", r, writer.of(cx), nil)
+					d.subject, d.body, d.filled, d.fresh = subject :: string, body :: string, d.filled + 1, true
 					commit.drafts[root] = d
 				end
-				settle(root, nil, cx)
+				commit.settle(root, nil, cx)
 			end)
 		end)
 	end)
 end
 
-function commit.push(cx: any)
+-- Asks the remote for new commits.
+function commit.fetch(cx: any)
+	local r = repo.shown
+	if not r or commit.busy[r.root] then
+		return
+	end
+	commit.settle(r.root, "desk.fetching", cx)
+	run(r.root, { "git", "fetch" }, 600000, function(result, cx)
+		if result.status == 0 then
+			repo.asked(r.root)
+		else
+			cx:toast("error", t("desk.not_fetched"), reason(result))
+		end
+		commit.settle(r.root, nil, cx)
+	end)
+end
+
+function commit.push(cx: any, after: ((cx: any) -> ())?)
 	local r = ready(cx)
 	if r then
-		push(r, false, cx)
+		push(r, false, cx, after)
 	end
 end
 
@@ -419,7 +455,7 @@ function commit.rewrite(root: string, by: writer.Writer?)
 		return
 	end
 	d.by = by or d.by
-	if d.filled > 0 and trim(d.subject .. d.body) ~= "" and commit.has_files(d) then
+	if d.filled > 0 and not commit.is_blank(d) and commit.has_files(d) then
 		fill(d)
 	else
 		commit.changed()

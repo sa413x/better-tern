@@ -8,7 +8,7 @@ local languages = require("./languages")
 local process = require("./run")
 local settings = require("./settings")
 local t = require("./text")
-local run, reason = process.run, process.reason
+local run, reason, utf8_only = process.run, process.reason, process.utf8
 
 local WINDOWS = tern.runtime.os == "windows"
 local MOST_DIFF = 60000
@@ -168,13 +168,6 @@ local function language(): string?
 		end
 	end
 	return nil
-end
-
--- A diff can hold any bytes, and JSON takes only UTF-8.
-local function utf8_only(text: string): string
-	return (string.gsub(text, "[\128-\255]+", function(bytes)
-		return if utf8.len(bytes) then bytes else string.rep("?", #bytes)
-	end))
 end
 
 local function tidy(reply: string): string

@@ -1,12 +1,13 @@
 --!strict
 -- What git says about the repository of the focused pane.
 local index = require("./index")
+local projects = require("./projects")
 local run = require("./run").run
 
 export type Repo = {
 	root: string, branch: string?, upstream: string?, operation: string?, ahead: number, behind: number,
 	added: number, removed: number, files: number, staged: number, conflicts: number,
-	born: boolean, -- has a commit
+	head: string?, -- the last commit, if there is one
 	status: any, -- git's lists of files, as Tern gives them
 	changes: { index.Change }?, -- made of them once a card shows them
 }
@@ -19,6 +20,7 @@ local QUIET = { GCM_INTERACTIVE = "never", SSH_ASKPASS_REQUIRE = "never" }
 local repo = {
 	shown = nil :: Repo?,
 	changed = (nil :: any) :: () -> (), -- the window's part
+	place = (nil :: any) :: (info: any) -> string, -- the directory to look at, given the focused pane; the window's part
 }
 
 local read_id = 0
@@ -26,7 +28,8 @@ local reading: string? = nil
 local missed = false -- something happened during the read under way
 local rest: any = nil
 local fetched: { [string]: number } = {} -- by root: when its remote was last asked
-type Remote = { exists: boolean, github: boolean, default: string? }
+local heard: { [string]: number } = {} -- by root: when it last answered
+type Remote = { exists: boolean, web: string?, default: string? } -- `web` is its page on GitHub
 local remotes: { [string]: Remote } = {} -- by root and upstream
 
 function repo.changes(r: Repo): { index.Change }
@@ -56,20 +59,33 @@ local function fetch(root: string, cx: any)
 	fetched[root] = tern.now()
 	run(root, { "git", "fetch", "-q" }, 120000, function(result, cx)
 		if result.status == 0 then
+			repo.asked(root)
 			repo.reread(cx)
 		end
 	end, { env = QUIET })
+end
+
+-- The remote of `root` has just answered.
+function repo.asked(root: string)
+	fetched[root], heard[root] = tern.now(), tern.now()
+end
+
+-- How many seconds ago it did; nil when it hasn't since the plugin started.
+function repo.age(root: string): number?
+	return if heard[root] then (tern.now() - heard[root]) / 1000 else nil
 end
 
 local function remote_of(root: string, upstream: string?): Remote
 	local key = root .. "\n" .. (upstream or "")
 	local known = remotes[key]
 	if not known then
-		known = { exists = false, github = false, default = nil }
+		known = { exists = false, web = nil, default = nil }
 		remotes[key] = known
 		run(root, { "git", "config", "--get", "remote.origin.url" }, 10000, function(url, cx)
 			known.exists = url.stdout ~= ""
-			known.github = string.find(url.stdout, "github.com", 1, true) ~= nil
+			local name = string.match(url.stdout, "github%.com:%d+/([^/%s]+/[^/%s]+)")
+				or string.match(url.stdout, "github%.com[:/]([^/%s]+/[^/%s]+)")
+			known.web = name and "https://github.com/" .. string.gsub(name, "%.git$", "")
 			if known.exists and not upstream then
 				repo.reread(cx) -- its commits can be counted now
 			else
@@ -84,20 +100,34 @@ local function remote_of(root: string, upstream: string?): Remote
 	return known
 end
 
+function repo.has_remote(r: Repo): boolean
+	return r.upstream ~= nil or remote_of(r.root, nil).exists
+end
+
 -- Whether the last commit is only here, as far as is known: `commit.undo` asks git again.
 function repo.has_own_commit(r: Repo): boolean
-	return r.ahead > 0 or (r.born and not r.upstream and not remote_of(r.root, nil).exists)
+	return r.ahead > 0 or (r.head ~= nil and not repo.has_remote(r))
 end
 
 -- The branch a pull request from `r` would go to; nil on that branch itself and away from GitHub.
 function repo.base(r: Repo): string?
 	local remote = remote_of(r.root, r.upstream)
-	if not remote.github or not r.branch then
+	if not remote.web or not r.branch then
 		return nil
 	elseif remote.default then
 		return if r.branch ~= remote.default then remote.default else nil
 	end
 	return if r.branch ~= "main" and r.branch ~= "master" then "main" else nil
+end
+
+-- The page of the repository on GitHub, if it is there.
+function repo.web(r: Repo): string?
+	return remote_of(r.root, r.upstream).web
+end
+
+-- The branch the others start from, as far as the remote says.
+function repo.default(r: Repo): string?
+	return remote_of(r.root, r.upstream).default
 end
 
 local function finish(id: number, started: number, found: Repo?, cx: any)
@@ -121,7 +151,8 @@ function repo.refresh(cx: any)
 	local pane = cx.session:focused()
 	local info = pane and cx.session:pane(pane)
 	-- A page or a note beside the project has no directory: stay with the repository shown.
-	local at = if info and info.cwd ~= "" then info.cwd else repo.shown and repo.shown.root
+	local place = repo.place(info)
+	local at = if place ~= "" then projects.normal(place) else repo.shown and repo.shown.root
 	if not at then
 		return
 	elseif reading == at then
@@ -163,7 +194,7 @@ function repo.refresh(cx: any)
 				files = #status.staged + #status.unstaged + #status.conflicts - both,
 				staged = #status.staged,
 				conflicts = #status.conflicts,
-				born = found.head ~= nil,
+				head = found.head,
 				status = status,
 				changes = nil,
 			}

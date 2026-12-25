@@ -4,7 +4,7 @@
 
 **A few things that make [Tern](https://stencil.so/tern) nicer to work in**
 
-Commit messages written by your agent, tidy tabs, files on the right, and all of it in your language.
+A Git panel like GitHub Desktop, commit messages written by your agent, tidy tabs, and all of it in your language.
 
 ![Tern plugin](https://img.shields.io/badge/Tern-plugin-6d4aff?style=flat-square)
 ![43 languages](https://img.shields.io/badge/languages-43-4f5bd5?style=flat-square)
@@ -20,6 +20,25 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 ## Features
 
 <table>
+<tr>
+<td colspan="2" valign="top">
+<img src="docs/git.webp" alt="The Git panel: the history with the menu of a commit, its files and the changed lines" width="100%">
+<h3>Git panel</h3>
+<p>Your changes, the history and the diff over the window, laid out like GitHub Desktop. The repositories your agents work in show up in it by themselves. Right-click a commit to reset, reorder, revert, cherry-pick, branch or tag.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/branches.webp" alt="The list of branches with the menu of one">
+<h3>Branches</h3>
+<p>Switch, create, rename, merge, compare, delete, or check one out in a new worktree. Open pull requests are one tab away.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/files.webp" alt="The changed files with the menu of one">
+<h3>Changes</h3>
+<p>Discard a file and get it back if that was a mistake. Add it to <code>.gitignore</code>, copy its path, or open it in Explorer, Visual Studio Code or its own program.</p>
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/commit.webp" alt="The commit button, a message written by the agent, the files to tick and the push notification">
@@ -46,13 +65,53 @@ Commit messages written by your agent, tidy tabs, files on the right, and all of
 </tr>
 </table>
 
+<details>
+<summary><b>Everything it does</b></summary>
+
+**Git panel**, from the branch button left of the commit button:
+
+- Changes with ticks, a message and a commit button, the history with each commit’s files, and the diff in color.
+- Repositories your agents work in are added by themselves, also when the chat is open in another folder. Any other
+  comes from disk. Those with something to commit or push are on top.
+- Fetch, pull, push or publish the branch with one button that knows which is due.
+- **A commit:** reset to it, check it out, reorder, revert, cherry-pick to a branch, start a branch or a tag from it,
+  push or delete the tag, copy its SHA or tag, view it on GitHub. Drag commits that aren’t pushed yet to reorder them.
+- **A branch:** switch, create, rename, copy the name, check out in a new worktree, delete here and on the server. Merge
+  one into yours, and see beforehand how many files will conflict. Compare one with yours.
+- **Pull requests:** the open ones, checked out with a click, and a button for a new one.
+- **A file:** discard its changes and undo that, ignore it or all files of its type, copy its full or relative path, show
+  it in the file manager, open it in Visual Studio Code or its default program.
+- Drag the borders of the columns to resize them, double-click to reset.
+
+**Commits**, from the toolbar:
+
+- Messages by omp, agy, Claude, Codex or Kimi, in the language you choose, with Conventional Commits and details if you
+  like. Rewrite one as often as you want.
+- Choose the files. What you leave out stays out of what the agent reads too.
+- Commit with or without a push, pull with your commits on top, undo the last commit while it isn’t pushed.
+- Pull requests with a title and a description written by the agent.
+
+**Projects and tabs:**
+
+- One session per project. A tab moves to its project after `cd`, and a command sorts all of them at once.
+- New project, folder on disk, Git URL or GitHub repository, opened in the agent you pick.
+- Tab titles without omp’s codes.
+
+**And the rest:**
+
+- The Files pane on the right, with a border you can drag.
+- agy without permission prompts, if you want that.
+- Updates from inside Tern.
+
+</details>
+
 ## Install
 
 ```sh
 tern plugin install github.com/sa413x/better-tern
 ```
 
-You need `git`, and `gh` signed in with `gh auth login` for GitHub repositories.
+You need `git`, and `gh` signed in with `gh auth login` for GitHub repositories and pull requests.
 
 `Ctrl+Shift+U` adds a project, the other commands are in the palette. The arrow beside the commit button
 has the rest: commit without a push, pull, undo the last commit while it isn’t pushed, a pull request when

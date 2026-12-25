@@ -31,7 +31,8 @@
 .added { color: var(--ok-ink); font-variant-numeric: tabular-nums; }
 .removed { color: var(--bad-ink); font-variant-numeric: tabular-nums; }
 .rule { width: 1px; height: 14px; margin: 0 2px; background: var(--l2); }
-.gone { display: none; }
+.gone, .idle > :not(.git) { display: none; }
+.git { padding: 0 5px; }
 .behind { color: var(--accent-ink); }
 .more { gap: 0; padding: 0 3px; margin-left: -4px; }
 /* What waits turns in the arrow's place. */

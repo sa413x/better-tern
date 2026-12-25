@@ -2,20 +2,29 @@
 local function line(path: string): string
 	return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>`
 end
+local GIT = line("M5 4.8v6.4M5 8.6h3.6c1.3 0 2.4-1 2.4-2.4v-.6M5 4.8a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8M5 14a1.4 1.4 0 1 0 0-2.8A1.4 1.4 0 0 0 5 14M11 5.6a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8")
 local DIFF = line("M3.5 2.5h6l3 3v8h-9zM8 5.8v3.4M6.3 7.5h3.4M6.3 11.3h3.4")
 local UP = line("M8 13V3.5M4.5 7 8 3.5 11.5 7")
 local DOWN = line("M8 3v9.5M4.5 9 8 12.5 11.5 9")
 local MORE = line("M5 6.5 8 9.5 11 6.5")
 
-type Model = {
+type Work = {
 	added: string, removed: string, dirty: boolean, changes: string, behind: string?, behind_hint: string,
 	action: string, arrow: boolean, busy: boolean, hint: string, more: string, menu: { any },
 }
 
-local m: Model = nil :: any
+type Model = { git: string, work: Work? }
+
+local m: Work = nil :: any
 
 local function draw(ui: any, model: Model)
-	m = model
+	ui.classes("dock", if model.work then "gd-dock" else "gd-dock idle")
+	ui.attr("git", "title", model.git)
+	ui.classes("git", "part git")
+	if not model.work then
+		return
+	end
+	m = model.work
 	ui.classes("changes", if m.dirty then "part" else "part gone")
 	ui.classes("rule", if m.dirty then "rule" else "rule gone")
 	ui.attr("changes", "title", m.changes)
@@ -39,10 +48,12 @@ end
 return {
 	mount = function(ui: any, model: Model)
 		ui.el("dock", "", "div")
-		ui.classes("dock", "gd-dock")
 		-- Not button elements: a press would take the keys from the terminal.
-		for _, key in { "changes", "behind", "commit", "more" } do
-			if key == "behind" then
+		for _, key in { "git", "changes", "behind", "commit", "more" } do
+			if key == "changes" then
+				ui.el("rule0", "dock", "span")
+				ui.classes("rule0", "rule")
+			elseif key == "behind" then
 				ui.el("rule", "dock", "span")
 			elseif key == "commit" then
 				ui.el("rule2", "dock", "span")
@@ -51,6 +62,9 @@ return {
 			ui.attr(key, "role", "button")
 			ui.bind(key, "click")
 		end
+		ui.el("tree", "git", "span")
+		ui.classes("tree", "icon")
+		ui.svg("tree", GIT)
 		ui.el("diff", "changes", "span")
 		ui.classes("diff", "icon")
 		ui.svg("diff", DIFF)
@@ -80,8 +94,8 @@ return {
 			end
 		elseif ev.ev ~= "click" then
 			return
-		elseif ev.key == "changes" then
-			ui.send("dock", "changes", "")
+		elseif ev.key == "git" or ev.key == "changes" then
+			ui.send("dock", ev.key, "")
 		elseif m.busy then
 			return
 		elseif ev.key == "more" then

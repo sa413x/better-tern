@@ -2,8 +2,10 @@
 local add = require("./lib/add")
 local agents = require("./lib/agents")
 local commit = require("./lib/commit")
+local desk = require("./lib/desk")
 local dock = require("./lib/dock")
 local files = require("./lib/files")
+local form = require("./lib/form")
 local group = require("./lib/group")
 local prefs = require("./lib/prefs")
 local projects = require("./lib/projects")
@@ -64,8 +66,14 @@ local function draw()
 		end,
 	})
 	tern.command({
+		id = "git",
+		title = t("desk.command"),
+		icon = "branch",
+		run = desk.open,
+	})
+	tern.command({
 		id = "commit",
-		title = dock.action(),
+		title = form.action(settings.get("push")),
 		icon = "git-commit",
 		available = dock.is_shown,
 		run = dock.press,
@@ -119,20 +127,36 @@ end
 
 add.settings = prefs.open
 prefs.choose_place = add.choose_place
+desk.choose = add.choose_repository
+desk.changed = dock.draw
+add.chosen = desk.add
 prefs.changed = draw
 update.changed = draw
 dock.settings = prefs.open
-commit.changed = dock.draw
-repo.changed = dock.draw
+commit.changed = function()
+	dock.draw()
+	desk.draw()
+end
+repo.place = desk.place
+repo.changed = function()
+	dock.draw()
+	desk.follow()
+end
 add.show_plus()
 draw()
-tern.on("locale", draw)
+tern.on("locale", function()
+	draw()
+	desk.draw()
+end)
 agents.find(prefs.draw)
 tern.timer(0, files.draw)
 tern.timer(0, update.report)
 -- Off the start's way.
 tern.timer(20000, update.watch)
 
+tern.on("agent_finished", function(ev, cx)
+	desk.agent_finished(ev.pane, cx)
+end)
 tern.on("window_start", repo.refresh)
 -- A reload runs no `window_start` in a window that had one.
 tern.timer(0, repo.refresh)
