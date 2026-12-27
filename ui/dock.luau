@@ -13,7 +13,7 @@ type Work = {
 	action: string, arrow: boolean, busy: boolean, hint: string, more: string, menu: { any },
 }
 
-type Model = { git: string, work: Work? }
+type Model = { git: string, work: Work?, row: boolean }
 
 local m: Work = nil :: any
 
@@ -85,6 +85,9 @@ return {
 		ui.classes("chevron", "icon")
 		ui.svg("chevron", MORE)
 		draw(ui, model)
+		if model.row then
+			ui.layer("dock", "tooltip", { trap = "none" })
+		end
 	end,
 	update = draw,
 	event = function(ui: any, ev: any)

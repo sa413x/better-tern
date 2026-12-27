@@ -11,7 +11,11 @@ local t = require("./text")
 local update = require("./update")
 local writer = require("./writer")
 
-local DOCK = "dock"
+-- Escape closes a panel in `overlay.panel` before a review or another block shown over the tab, as that slot
+-- lies above them. So the buttons have a second mount, drawn from the sidebar in a layer Escape passes by; it
+-- is the one shown while they sit in the toolbar's row (`styles/place.css`).
+local DOCKS = { dock = "overlay.panel", ["dock-row"] = "sidebar.panel" }
+local BACK_MS = 1000 -- until buttons Escape took come back; a second Escape gets past them meanwhile
 local MOST_FILES = 100 -- in the card's list; the rest is only counted
 
 local dock = {
@@ -134,29 +138,38 @@ local function work_model(r: repo.Repo, draft: commit.Draft?): any
 	}
 end
 
-local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
-	local model = { git = t("desk.command"), work = r and work_model(r, draft) }
-	at_work = model.work ~= nil
-	-- Whether it is mounted is Tern's to say: a handler cut off for running too long may never have got there.
-	if pcall(tern.ui.update, DOCK, model) then
-		return
+local function dock_event(ev: any, cx: any)
+	if ev.ev == "git" then
+		desk.open(cx)
+	elseif ev.ev == "changes" then
+		cx:command("review_changes")
+	elseif ev.ev == "press" then
+		press(cx)
+	elseif ev.ev == "choose" then
+		choose(ev.value, cx)
 	end
-	tern.ui.mount(DOCK, {
-		ui = "dock",
-		slot = "overlay.panel",
-		model = model,
-		event = function(ev, cx)
-			if ev.ev == "git" then
-				desk.open(cx)
-			elseif ev.ev == "changes" then
-				cx:command("review_changes")
-			elseif ev.ev == "press" then
-				press(cx)
-			elseif ev.ev == "choose" then
-				choose(ev.value, cx)
-			end
-		end,
-	})
+end
+
+local function draw_dock(r: repo.Repo?, draft: commit.Draft?)
+	local work = r and work_model(r, draft)
+	at_work = work ~= nil
+	for id, slot in DOCKS do
+		local model = { git = t("desk.command"), work = work, row = slot == "sidebar.panel" }
+		-- Whether it is mounted is Tern's to say: a handler cut off for running too long may never have got there.
+		if not pcall(tern.ui.update, id, model) then
+			tern.ui.mount(id, {
+				ui = "dock",
+				slot = slot,
+				model = model,
+				event = dock_event,
+				closed = function(reason)
+					if reason == "dismissed" then
+						tern.timer(BACK_MS, dock.draw)
+					end
+				end,
+			})
+		end
+	end
 end
 
 local function card_model(d: commit.Draft): any
@@ -203,6 +216,11 @@ local function draw_card(draft: commit.Draft?)
 			elseif ev.ev == "submit" then
 				commit.submit(draft.repo.root, cx)
 			elseif ev.ev == "close" then
+				commit.close(draft.repo.root)
+			end
+		end,
+		closed = function(reason)
+			if reason == "dismissed" then
 				commit.close(draft.repo.root)
 			end
 		end,

@@ -1,0 +1,50 @@
+# One Escape closes the review opened from the changed lines and leaves the buttons alone, wherever they sit.
+ready
+run "iex (gc -raw tests/repo.ps1)" done
+run "put one.txt new; put four.txt four" done
+run "sleep 1"
+wait 300
+run "sleep 1"
+wait 300
+run "cls; sleep 1"
+wait 300
+tabs vertical
+size 1500 860
+wait 500
+expect-node "#sidebar .gd-dock .part:not(.gone) .added"
+click "#sidebar .gd-dock .added"
+expect-node ".tn-pane.glimpse"
+wait 900
+shot row
+key Escape
+wait 700
+expect-node "html:not(:has(.tn-pane.glimpse)):has(#sidebar .gd-dock)"
+shot row-closed
+# The dialogs still cover them.
+click "#sidebar .gd-dock .git"
+expect-node ".plugin-mount[data-ui='desk'] .card"
+wait 700
+shot panel
+key Escape
+wait 700
+expect-node "html:not(:has(.plugin-mount[data-ui='desk']))"
+size 1000 860
+wait 500
+click "body > .plugin-mount .gd-dock .added"
+expect-node ".tn-pane.glimpse"
+wait 900
+shot narrow
+key Escape
+wait 700
+expect-node "html:not(:has(.tn-pane.glimpse)):has(body > .plugin-mount .gd-dock)"
+shot narrow-closed
+size 1500 860
+tabs horizontal
+wait 500
+click "body > .plugin-mount .gd-dock .added"
+expect-node ".tn-pane.glimpse"
+wait 900
+key Escape
+wait 700
+expect-node "html:not(:has(.tn-pane.glimpse)):has(body > .plugin-mount .gd-dock)"
+shot top-closed

@@ -40,6 +40,10 @@ local function show_grip()
 			end
 			files.draw(cx)
 		end,
+		-- Escape took it; the next draw brings it back.
+		closed = function()
+			grip_on = false
+		end,
 	})
 	grip_on = true
 end
